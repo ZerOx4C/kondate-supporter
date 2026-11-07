@@ -1,5 +1,6 @@
 "use strict";
-// 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く
+// 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる。表示中の単位で書かれていない値は合計から除き、警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -10,30 +11,125 @@ function compareText(a, b) {
   return amountCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-// 期間内の献立の材料を、名前と書式の組ごとに合計する。数の無い量は足せないので入れない。
-// 合計は丸めずに返す(行ごとに丸めると誤差が積み重なる)
-function sumIngredients(plans, recipesById, days) {
-  const sums = new Map();
+const UNITS_KEY = "kondate.summary.units";
+let currentGroups = [];
+
+// 材料名ごとに覚えた表示単位 { 材料名: 書式 }。読めないときは空
+function loadSavedUnits() {
+  const units = Object.create(null);
+  try {
+    const saved = JSON.parse(localStorage.getItem(UNITS_KEY));
+    if (saved !== null && typeof saved === "object" && !Array.isArray(saved)) {
+      for (const [name, format] of Object.entries(saved)) {
+        if (typeof format === "string") units[name] = format;
+      }
+    }
+  } catch {
+    // 読めないときは覚えていないものとして扱う
+  }
+  return units;
+}
+
+// 別のタブで覚えた単位を消さないよう、毎回読み直して1件だけ書き換える
+function saveUnit(name, format) {
+  try {
+    const units = loadSavedUnits();
+    units[name] = format;
+    localStorage.setItem(UNITS_KEY, JSON.stringify(units));
+  } catch {
+    // 保存できなくても画面は使える
+  }
+}
+
+// 期間内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
+// 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
+// (同じ行の同じ単位は1回、毎日の行も1回と数える)
+function collectIngredients(plans, recipesById, days) {
+  const groups = new Map();
   for (const plan of plans) {
     if (plan.recipe_id === null || plan.meal === "candidate") continue;
     const recipe = recipesById.get(plan.recipe_id);
     if (!recipe) continue;
     const times = plan.date === null ? days : 1;
     const ratio = plan.servings !== null && recipe.servings >= 1 ? plan.servings / recipe.servings : 1;
+    const factor = ratio * times;
     for (const i of recipe.ingredients) {
-      if (i.quantity === null) continue;
-      const key = JSON.stringify([i.name, i.format]);
-      const sum = sums.get(key) || { name: i.name, format: i.format, total: 0, entries: new Map() };
-      const amount = i.quantity * ratio * times;
-      sum.total += amount;
-      // 内訳。同じ献立の行で名前と書式が同じ材料が複数あれば足して1つにする
-      const entry = sum.entries.get(plan.id) || { plan, recipe, total: 0 };
-      entry.total += amount;
-      sum.entries.set(plan.id, entry);
-      sums.set(key, sum);
+      if (i.quantity === null && i.reference_quantity === null) continue;
+      let group = groups.get(i.name);
+      if (!group) {
+        group = { name: i.name, rows: [], counts: new Map(), units: [], unit: "", amounts: null };
+        groups.set(i.name, group);
+      }
+      group.rows.push({ plan, recipe, factor, quantity: i.quantity, format: i.format, refQuantity: i.reference_quantity, refFormat: i.reference_format });
+      if (i.quantity !== null) {
+        const c = group.counts.get(i.format) || { all: 0, quantity: 0, format: i.format };
+        c.all++;
+        c.quantity++;
+        group.counts.set(i.format, c);
+      }
+      if (i.reference_quantity !== null && !(i.quantity !== null && i.format === i.reference_format)) {
+        const c = group.counts.get(i.reference_format) || { all: 0, quantity: 0, format: i.reference_format };
+        c.all++;
+        group.counts.set(i.reference_format, c);
+      }
     }
   }
-  return [...sums.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.format, b.format));
+  const saved = loadSavedUnits();
+  const result = [...groups.values()].sort((a, b) => compareText(a.name, b.name));
+  for (const group of result) {
+    group.units = [...group.counts.values()]
+      .sort((a, b) => b.all - a.all || b.quantity - a.quantity || compareText(a.format, b.format))
+      .map((c) => c.format);
+    group.unit = group.units.includes(saved[group.name]) ? saved[group.name] : group.units[0];
+    group.amounts = computeAmounts(group);
+  }
+  return result;
+}
+
+// 表示中の単位での合計。量がその単位ならそれ、そうでなく参考量がその単位なら参考量を使い、どちらでもない値は除く。
+// 合計は丸めずに返す(行ごとに丸めると誤差が積み重なる)。
+// entries は内訳(献立の行ごと)。除いた値は元の量のまま書式ごとに持つ
+function computeAmounts(group) {
+  let total = 0;
+  let excluded = false;
+  const entries = new Map();
+  for (const row of group.rows) {
+    const entry = entries.get(row.plan.id) || { plan: row.plan, recipe: row.recipe, included: 0, hasIncluded: false, excluded: new Map() };
+    entries.set(row.plan.id, entry);
+    if (row.quantity !== null && row.format === group.unit) {
+      entry.included += row.quantity * row.factor;
+      entry.hasIncluded = true;
+    } else if (row.refQuantity !== null && row.refFormat === group.unit) {
+      entry.included += row.refQuantity * row.factor;
+      entry.hasIncluded = true;
+    } else {
+      const [q, f] = row.quantity !== null ? [row.quantity, row.format] : [row.refQuantity, row.refFormat];
+      entry.excluded.set(f, (entry.excluded.get(f) || 0) + q * row.factor);
+      excluded = true;
+    }
+  }
+  for (const entry of entries.values()) total += entry.included;
+  return { total, entries, excluded };
+}
+
+function createWarningIcon() {
+  const icon = document.createElement("i");
+  icon.className = "ti ti-alert-triangle amount-warning";
+  icon.setAttribute("role", "img");
+  icon.setAttribute("aria-label", "換算できない量を除いています");
+  icon.title = "換算できない量を除いています";
+  return icon;
+}
+
+function renderAmount(td, group) {
+  const { total, excluded } = group.amounts;
+  td.replaceChildren();
+  if (excluded) td.appendChild(createWarningIcon());
+  td.appendChild(document.createTextNode(formatAmount(group.unit, quantityText(total, true))));
+}
+
+function updateWarning() {
+  $("summary-warning").hidden = !currentGroups.some((g) => g.amounts.excluded);
 }
 
 async function loadSummary() {
@@ -53,6 +149,8 @@ async function loadSummary() {
   body.replaceChildren();
   table.hidden = true;
   $("summary-empty").hidden = true;
+  currentGroups = [];
+  updateWarning();
   if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
     $("summary-error").textContent = "集計を読み込めませんでした: " + reason.message;
@@ -61,18 +159,45 @@ async function loadSummary() {
   $("summary-error").textContent = "";
 
   const recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
-  const sums = sumIngredients(plansRes.value, recipesById, days);
-  if (sums.length === 0) {
+  const groups = collectIngredients(plansRes.value, recipesById, days);
+  if (groups.length === 0) {
     $("summary-empty").hidden = false;
     return;
   }
-  for (const s of sums) {
+  currentGroups = groups;
+  updateWarning();
+  for (const s of groups) {
     const tr = document.createElement("tr");
-    for (const text of [s.name, formatAmount(s.format, quantityText(s.total, true))]) {
-      const td = document.createElement("td");
-      td.textContent = text;
-      tr.appendChild(td);
+    const nameCell = document.createElement("td");
+    nameCell.textContent = s.name;
+    const amountCell = document.createElement("td");
+    renderAmount(amountCell, s);
+    tr.append(nameCell, amountCell);
+
+    const unitCell = document.createElement("td");
+    unitCell.className = "unit-cell";
+    if (s.units.length >= 2) {
+      const unitButton = document.createElement("button");
+      unitButton.type = "button";
+      unitButton.className = "icon-only unit-button";
+      const unitLabel = "「" + s.name + "」の単位を切り替える";
+      unitButton.title = unitLabel;
+      unitButton.setAttribute("aria-label", unitLabel);
+      const unitIcon = document.createElement("i");
+      unitIcon.className = "ti ti-repeat";
+      unitIcon.setAttribute("aria-hidden", "true");
+      unitButton.appendChild(unitIcon);
+      unitButton.addEventListener("click", () => {
+        s.unit = s.units[(s.units.indexOf(s.unit) + 1) % s.units.length];
+        saveUnit(s.name, s.unit);
+        s.amounts = computeAmounts(s);
+        renderAmount(amountCell, s);
+        updateWarning();
+      });
+      unitCell.appendChild(unitButton);
     }
+    tr.appendChild(unitCell);
+
     const cell = document.createElement("td");
     cell.className = "breakdown-cell";
     const button = document.createElement("button");
@@ -94,7 +219,7 @@ async function loadSummary() {
   table.hidden = false;
 }
 
-function createBreakdownItem(entry, amountText) {
+function createBreakdownItem(entry, amountText, warn) {
   const { plan, recipe } = entry;
   const li = document.createElement("li");
   const link = document.createElement("a");
@@ -128,17 +253,22 @@ function createBreakdownItem(entry, amountText) {
   text.append(name, when);
   const amount = document.createElement("span");
   amount.className = "breakdown-amount";
-  amount.textContent = amountText;
+  if (warn) amount.appendChild(createWarningIcon());
+  amount.appendChild(document.createTextNode(amountText));
   link.append(text, amount);
   li.appendChild(link);
   return li;
 }
 
-function openBreakdown(sum) {
-  $("breakdown-dialog-title").textContent = "「" + sum.name + "」の内訳";
+// 合計に入れた分、除いた分(書式ごと)の順に「、」でつなぐ
+function openBreakdown(group) {
+  $("breakdown-dialog-title").textContent = "「" + group.name + "」の内訳";
   const items = [];
-  for (const entry of sum.entries.values()) {
-    items.push(createBreakdownItem(entry, formatAmount(sum.format, quantityText(entry.total, true))));
+  for (const entry of group.amounts.entries.values()) {
+    const parts = [];
+    if (entry.hasIncluded) parts.push(formatAmount(group.unit, quantityText(entry.included, true)));
+    for (const [format, quantity] of entry.excluded) parts.push(formatAmount(format, quantityText(quantity, true)));
+    items.push(createBreakdownItem(entry, parts.join("、"), entry.excluded.size > 0));
   }
   $("breakdown-list").replaceChildren(...items);
   $("breakdown-dialog").showModal();

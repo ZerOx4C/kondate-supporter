@@ -11,12 +11,16 @@
   #period-range { margin-top: 1rem; }
   #summary-table { -webkit-user-select: text; user-select: text; }
   #summary-table td { vertical-align: middle; }
-  .amount-table td.breakdown-cell { width: 1%; padding-left: 1rem; }
-  #summary-table .breakdown-button { border: none; background: none; color: #bbb; }
-  #summary-table .breakdown-button:active { background: none; color: #555; }
+  .amount-table td.unit-cell { width: 1%; padding-left: 1rem; }
+  .amount-table td.breakdown-cell { width: 1%; padding-left: 0; }
+  #summary-table :is(.breakdown-button, .unit-button) { border: none; background: none; color: #bbb; }
+  #summary-table :is(.breakdown-button, .unit-button):active { background: none; color: #555; }
   @media (hover: hover) {
-    #summary-table .breakdown-button:hover { background: none; color: #555; }
+    #summary-table :is(.breakdown-button, .unit-button):hover { background: none; color: #555; }
   }
+  .summary-warning { display: flex; align-items: center; gap: 0.4rem; color: #8a6d00; }
+  .summary-warning .ti { color: #e0a800; }
+  .amount-warning { color: #e0a800; margin-right: 0.3rem; }
   #breakdown-list { list-style: none; margin: 0; padding: 0; }
   #breakdown-list li + li { border-top: 1px solid #ddd; }
   .breakdown-link { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.3rem 0; color: inherit; text-decoration: none; }
@@ -63,6 +67,7 @@
     <button type="button" class="period-next icon-only" aria-label="次の期間" title="次の期間"><i class="ti ti-arrow-right" aria-hidden="true"></i></button>
   </div>
   <p class="error" id="summary-error"></p>
+  <p id="summary-warning" class="summary-warning" hidden><i class="ti ti-alert-triangle" aria-hidden="true"></i>換算できない量を合計から除いています</p>
   <table id="summary-table" class="amount-table" aria-label="材料の合計" hidden><tbody></tbody></table>
   <p id="summary-empty" hidden>集計する材料がありません</p>
 </main>
