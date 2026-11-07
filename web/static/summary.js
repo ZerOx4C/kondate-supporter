@@ -1,6 +1,6 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる。表示中の単位で書かれていない値は合計から除き、警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -41,10 +41,47 @@ function saveUnit(name, format) {
   }
 }
 
+// 平均換算量の元。全レシピの材料のうち、同じ材料名(完全一致)で量と参考量の両方に0でない数があり、書式が違う行から、
+// 単位の組(向きは問わない)ごとに行ごとの比を集める。比は「小さい方の書式1あたりの大きい方の書式の数」(人数の倍率は比に影響しないので掛けない)。
+// 戻り値は Map<材料名, Map<組のキー, { sum, count }>>
+function buildConversions(recipes) {
+  const conversions = new Map();
+  for (const recipe of recipes) {
+    for (const i of recipe.ingredients) {
+      if (!i.quantity || !i.reference_quantity || i.format === i.reference_format) continue;
+      const aIsQuantity = i.format < i.reference_format;
+      const a = aIsQuantity ? i.format : i.reference_format;
+      const b = aIsQuantity ? i.reference_format : i.format;
+      const ratio = aIsQuantity ? i.reference_quantity / i.quantity : i.quantity / i.reference_quantity;
+      let pairs = conversions.get(i.name);
+      if (!pairs) {
+        pairs = new Map();
+        conversions.set(i.name, pairs);
+      }
+      const key = a + "\u0000" + b;
+      const pair = pairs.get(key) || { sum: 0, count: 0 };
+      pair.sum += ratio;
+      pair.count++;
+      pairs.set(key, pair);
+    }
+  }
+  return conversions;
+}
+
+// 1 from を to に換算したときの倍率。直接の組が無ければ null。逆向きは平均の逆数を使う
+function conversionRatio(pairs, from, to) {
+  if (!pairs) return null;
+  const fromIsA = from < to;
+  const pair = pairs.get(fromIsA ? from + "\u0000" + to : to + "\u0000" + from);
+  if (!pair) return null;
+  const avg = pair.sum / pair.count;
+  return fromIsA ? avg : 1 / avg;
+}
+
 // 期間内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
 // 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
 // (同じ行の同じ単位は1回、毎日の行も1回と数える)
-function collectIngredients(plans, recipesById, days) {
+function collectIngredients(plans, recipesById, days, conversions) {
   const groups = new Map();
   for (const plan of plans) {
     if (plan.recipe_id === null || plan.meal === "candidate") continue;
@@ -57,7 +94,7 @@ function collectIngredients(plans, recipesById, days) {
       if (i.quantity === null && i.reference_quantity === null) continue;
       let group = groups.get(i.name);
       if (!group) {
-        group = { name: i.name, rows: [], counts: new Map(), units: [], unit: "", amounts: null };
+        group = { name: i.name, rows: [], counts: new Map(), units: [], unit: "", amounts: null, conversions: conversions.get(i.name) };
         groups.set(i.name, group);
       }
       group.rows.push({ plan, recipe, factor, quantity: i.quantity, format: i.format, refQuantity: i.reference_quantity, refFormat: i.reference_format });
@@ -86,7 +123,8 @@ function collectIngredients(plans, recipesById, days) {
   return result;
 }
 
-// 表示中の単位での合計。量がその単位ならそれ、そうでなく参考量がその単位なら参考量を使い、どちらでもない値は除く。
+// 表示中の単位での合計。量がその単位ならそれ、そうでなく参考量がその単位なら参考量を使う。
+// どちらでもない値は平均換算量で換算する(まず量の単位からの組、無ければ参考量の単位からの組)。どちらの組も無い値は除く。
 // 合計は丸めずに返す(行ごとに丸めると誤差が積み重なる)。
 // entries は内訳(献立の行ごと)。除いた値は元の量のまま書式ごとに持つ
 function computeAmounts(group) {
@@ -103,9 +141,19 @@ function computeAmounts(group) {
       entry.included += row.refQuantity * row.factor;
       entry.hasIncluded = true;
     } else {
-      const [q, f] = row.quantity !== null ? [row.quantity, row.format] : [row.refQuantity, row.refFormat];
-      entry.excluded.set(f, (entry.excluded.get(f) || 0) + q * row.factor);
-      excluded = true;
+      const fromQuantity = row.quantity !== null ? conversionRatio(group.conversions, row.format, group.unit) : null;
+      const fromRef = fromQuantity === null && row.refQuantity !== null ? conversionRatio(group.conversions, row.refFormat, group.unit) : null;
+      if (fromQuantity !== null) {
+        entry.included += row.quantity * fromQuantity * row.factor;
+        entry.hasIncluded = true;
+      } else if (fromRef !== null) {
+        entry.included += row.refQuantity * fromRef * row.factor;
+        entry.hasIncluded = true;
+      } else {
+        const [q, f] = row.quantity !== null ? [row.quantity, row.format] : [row.refQuantity, row.refFormat];
+        entry.excluded.set(f, (entry.excluded.get(f) || 0) + q * row.factor);
+        excluded = true;
+      }
     }
   }
   for (const entry of entries.values()) total += entry.included;
@@ -159,7 +207,7 @@ async function loadSummary() {
   $("summary-error").textContent = "";
 
   const recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
-  const groups = collectIngredients(plansRes.value, recipesById, days);
+  const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value));
   if (groups.length === 0) {
     $("summary-empty").hidden = false;
     return;
