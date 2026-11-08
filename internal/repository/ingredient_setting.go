@@ -17,7 +17,7 @@ func NewIngredientSettingRepository(db *sql.DB) *IngredientSettingRepository {
 
 // List は材料名ごとの設定を名前順に返す。0件のときは空スライスを返す。
 func (r *IngredientSettingRepository) List(ctx context.Context) ([]model.IngredientSetting, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT name, unit, sort_order FROM ingredient_settings ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT name, unit, sort_order, hidden FROM ingredient_settings ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (r *IngredientSettingRepository) List(ctx context.Context) ([]model.Ingredi
 	settings := []model.IngredientSetting{}
 	for rows.Next() {
 		var s model.IngredientSetting
-		if err := rows.Scan(&s.Name, &s.Unit, &s.SortOrder); err != nil {
+		if err := rows.Scan(&s.Name, &s.Unit, &s.SortOrder, &s.Hidden); err != nil {
 			return nil, err
 		}
 		settings = append(settings, s)
@@ -40,7 +40,17 @@ func (r *IngredientSettingRepository) SaveUnit(ctx context.Context, name, unit s
 	err := r.db.QueryRowContext(ctx,
 		`INSERT INTO ingredient_settings (name, unit) VALUES (?, ?)
 		ON CONFLICT(name) DO UPDATE SET unit = excluded.unit
-		RETURNING name, unit, sort_order`, name, unit).Scan(&s.Name, &s.Unit, &s.SortOrder)
+		RETURNING name, unit, sort_order, hidden`, name, unit).Scan(&s.Name, &s.Unit, &s.SortOrder, &s.Hidden)
+	return s, err
+}
+
+// SaveHidden は材料名の集計の非表示を保存する。設定の行が無ければ作る。
+func (r *IngredientSettingRepository) SaveHidden(ctx context.Context, name string, hidden bool) (model.IngredientSetting, error) {
+	var s model.IngredientSetting
+	err := r.db.QueryRowContext(ctx,
+		`INSERT INTO ingredient_settings (name, hidden) VALUES (?, ?)
+		ON CONFLICT(name) DO UPDATE SET hidden = excluded.hidden
+		RETURNING name, unit, sort_order, hidden`, name, hidden).Scan(&s.Name, &s.Unit, &s.SortOrder, &s.Hidden)
 	return s, err
 }
 
@@ -54,7 +64,7 @@ func (r *IngredientSettingRepository) SaveSortOrders(ctx context.Context, orders
 			if err := tx.QueryRowContext(ctx,
 				`INSERT INTO ingredient_settings (name, sort_order) VALUES (?, ?)
 				ON CONFLICT(name) DO UPDATE SET sort_order = excluded.sort_order
-				RETURNING name, unit, sort_order`, o.Name, o.SortOrder).Scan(&s.Name, &s.Unit, &s.SortOrder); err != nil {
+				RETURNING name, unit, sort_order, hidden`, o.Name, o.SortOrder).Scan(&s.Name, &s.Unit, &s.SortOrder, &s.Hidden); err != nil {
 				return err
 			}
 			saved = append(saved, s)

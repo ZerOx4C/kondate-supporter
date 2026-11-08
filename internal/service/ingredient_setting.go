@@ -23,6 +23,10 @@ func (s *IngredientSettingService) SaveUnit(ctx context.Context, name, unit stri
 	return s.repo.SaveUnit(ctx, name, unit)
 }
 
+func (s *IngredientSettingService) SaveHidden(ctx context.Context, name string, hidden bool) (model.IngredientSetting, error) {
+	return s.repo.SaveHidden(ctx, name, hidden)
+}
+
 func (s *IngredientSettingService) SaveSortOrders(ctx context.Context, orders []model.IngredientSortOrder) ([]model.IngredientSetting, error) {
 	return s.repo.SaveSortOrders(ctx, orders)
 }

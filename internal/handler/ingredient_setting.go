@@ -21,6 +21,26 @@ type ingredientSettingUnitRequest struct {
 	Unit *string `json:"unit"`
 }
 
+type ingredientSettingHiddenRequest struct {
+	Name   *string `json:"name"`
+	Hidden *bool   `json:"hidden"`
+}
+
+// UpdateHidden は材料名の集計の非表示を保存する。nameは受けたままの文字列で照合する。
+func (h *IngredientSettingHandler) UpdateHidden(w http.ResponseWriter, r *http.Request) {
+	var req ingredientSettingHiddenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == nil || *req.Name == "" || req.Hidden == nil {
+		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+		return
+	}
+	s, err := h.svc.SaveHidden(r.Context(), *req.Name, *req.Hidden)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s)
+}
+
 type ingredientSortOrderRequest struct {
 	Name      *string `json:"name"`
 	SortOrder *int    `json:"sort_order"`

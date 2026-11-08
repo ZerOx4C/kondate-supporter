@@ -1,6 +1,6 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位と表示順はDBに材料名ごとに保存し、表示順は調整モードのドラッグで入れ替える)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -66,7 +66,7 @@ function conversionRatio(pairs, from, to) {
 // 期間内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
 // 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
 // (同じ行の同じ単位は1回、毎日の行も1回と数える)
-// settingsByName は DBに保存した設定 Map<材料名, { unit, sort_order }>
+// settingsByName は DBに保存した設定 Map<材料名, { unit, sort_order, hidden }>
 function collectIngredients(plans, recipesById, days, conversions, settingsByName) {
   const groups = new Map();
   for (const plan of plans) {
@@ -81,7 +81,7 @@ function collectIngredients(plans, recipesById, days, conversions, settingsByNam
       let group = groups.get(i.name);
       if (!group) {
         const setting = settingsByName.get(i.name);
-        group = { name: i.name, rows: [], counts: new Map(), units: [], unit: "", amounts: null, conversions: conversions.get(i.name), sortOrder: setting ? setting.sort_order : 0, row: null };
+        group = { name: i.name, rows: [], counts: new Map(), units: [], unit: "", amounts: null, conversions: conversions.get(i.name), sortOrder: setting ? setting.sort_order : 0, hidden: setting ? setting.hidden === true : false, row: null };
         groups.set(i.name, group);
       }
       group.rows.push({ plan, recipe, factor, quantity: i.quantity, format: i.format, refQuantity: i.reference_quantity, refFormat: i.reference_format });
@@ -165,7 +165,25 @@ function renderAmount(td, group) {
 }
 
 function updateWarning() {
-  $("summary-warning").hidden = !currentGroups.some((g) => g.amounts.excluded);
+  $("summary-warning").hidden = !currentGroups.some((g) => (adjusting || !g.hidden) && g.amounts.excluded);
+}
+
+// 非表示ボタンの見た目を、材料の非表示に合わせる
+function updateHiddenButton(button, group) {
+  button.setAttribute("aria-pressed", String(group.hidden));
+  button.firstChild.className = group.hidden ? "ti ti-eye-off" : "ti ti-eye";
+}
+
+// 非表示を切り替える。調整モードの行は作り直さず、その行の見た目だけを直す(並べ替えの途中で行が消えないようにする)
+function applyHidden(group, hidden) {
+  group.hidden = hidden;
+  if (!adjusting || !group.row) {
+    renderTable();
+    return;
+  }
+  group.row.classList.toggle("row-hidden", hidden);
+  updateHiddenButton(group.row.querySelector(".hidden-button"), group);
+  updateWarning();
 }
 
 async function loadSummary() {
@@ -187,6 +205,7 @@ async function loadSummary() {
   body.replaceChildren();
   table.hidden = true;
   $("summary-empty").hidden = true;
+  $("summary-all-hidden").hidden = true;
   currentGroups = [];
   updateWarning();
   const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
@@ -204,18 +223,24 @@ async function loadSummary() {
     return;
   }
   currentGroups = groups;
-  updateWarning();
   renderTable();
-  table.hidden = false;
 }
 
-// 調整モードのときだけ単位を切り替える列(セルごと)を出す
+// 調整モードのときだけ、単位を切り替える列(セルごと)と、掴む部分・非表示ボタンを出し、非表示の行も薄くして出す
 function renderTable() {
   if (orderDrag) endOrderDrag(false);
-  const body = $("summary-table").querySelector("tbody");
+  const table = $("summary-table");
+  const body = table.querySelector("tbody");
   body.replaceChildren();
+  let shown = 0;
   for (const s of currentGroups) {
+    if (!adjusting && s.hidden) {
+      s.row = null;
+      continue;
+    }
+    shown++;
     const tr = document.createElement("tr");
+    if (s.hidden) tr.className = "row-hidden";
     s.row = tr;
     const nameCell = document.createElement("td");
     if (adjusting) {
@@ -228,9 +253,36 @@ function renderTable() {
       gripIcon.className = "ti ti-grip-vertical";
       grip.appendChild(gripIcon);
       grip.addEventListener("pointerdown", (e) => startOrderDrag(e, s));
+      const hiddenButton = document.createElement("button");
+      hiddenButton.type = "button";
+      hiddenButton.className = "icon-only hidden-button";
+      const hiddenLabel = "「" + s.name + "」を非表示にする";
+      hiddenButton.title = hiddenLabel;
+      hiddenButton.setAttribute("aria-label", hiddenLabel);
+      const hiddenIcon = document.createElement("i");
+      hiddenIcon.setAttribute("aria-hidden", "true");
+      hiddenButton.appendChild(hiddenIcon);
+      updateHiddenButton(hiddenButton, s);
+      hiddenButton.addEventListener("click", async () => {
+        // 保存の応答を待つ間は押しても何もしない(続けて送った要求の届く順が入れ替わるのを防ぐ)
+        if (s.savingHidden) return;
+        $("summary-error").textContent = "";
+        const prev = s.hidden;
+        applyHidden(s, !prev);
+        s.savingHidden = true;
+        try {
+          await api("PUT", "/api/ingredient-settings/hidden", { name: s.name, hidden: s.hidden });
+        } catch (err) {
+          applyHidden(s, prev);
+          $("summary-error").textContent = "非表示を保存できませんでした: " + err.message;
+        } finally {
+          s.savingHidden = false;
+        }
+      });
       const nameText = document.createElement("span");
+      nameText.className = "name-text";
       nameText.textContent = s.name;
-      wrap.append(grip, nameText);
+      wrap.append(grip, hiddenButton, nameText);
       nameCell.appendChild(wrap);
     } else {
       nameCell.textContent = s.name;
@@ -298,6 +350,9 @@ function renderTable() {
     tr.appendChild(cell);
     body.appendChild(tr);
   }
+  table.hidden = shown === 0;
+  $("summary-all-hidden").hidden = !(currentGroups.length > 0 && shown === 0);
+  updateWarning();
 }
 
 // 掴む部分のドラッグ(詳細の材料の行と同じ作り)。掴んだ行はtransformで指に付けて動かし、DOMの順は離したときに1回だけ入れ替える
@@ -414,7 +469,7 @@ async function commitOrder(group, from, to) {
     }
   }
   const body = $("summary-table").querySelector("tbody");
-  body.append(...groups.map((g) => g.row));
+  body.append(...groups.filter((g) => g.row).map((g) => g.row));
   const changed = groups.filter((g) => g.sortOrder !== before.get(g)).map((g) => ({ name: g.name, sort_order: g.sortOrder }));
   if (changed.length === 0) return;
   $("summary-error").textContent = "";
@@ -425,7 +480,7 @@ async function commitOrder(group, from, to) {
     for (const [g, order] of before) g.sortOrder = order;
     if (currentGroups === groups) {
       groups.sort(compareGroups);
-      body.append(...groups.map((g) => g.row));
+      body.append(...groups.filter((g) => g.row).map((g) => g.row));
     }
     $("summary-error").textContent = "並び順を保存できませんでした: " + err.message;
   } finally {

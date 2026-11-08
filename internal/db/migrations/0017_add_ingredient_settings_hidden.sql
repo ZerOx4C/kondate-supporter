@@ -1,0 +1,1 @@
+ALTER TABLE ingredient_settings ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
