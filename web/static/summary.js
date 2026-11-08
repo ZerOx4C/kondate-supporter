@@ -259,6 +259,7 @@ function createBreakdownCell(label, onClick) {
 // 表の先頭に固定する行。表示順・非表示・単位は変えられないので、調整モードでも掴む部分・非表示ボタン・単位ボタンは出さない(単位のセルだけ空けて内訳ボタンの位置をそろえる)
 function createUnsetRow() {
   const tr = document.createElement("tr");
+  tr.className = "unset-row";
   const nameCell = document.createElement("td");
   const icon = document.createElement("i");
   icon.className = "ti ti-alert-triangle warning-icon";
