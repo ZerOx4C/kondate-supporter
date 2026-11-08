@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"kondate-supporter/internal/model"
 	"kondate-supporter/internal/service"
 )
 
@@ -18,6 +19,34 @@ func NewIngredientSettingHandler(svc *service.IngredientSettingService) *Ingredi
 type ingredientSettingUnitRequest struct {
 	Name *string `json:"name"`
 	Unit *string `json:"unit"`
+}
+
+type ingredientSortOrderRequest struct {
+	Name      *string `json:"name"`
+	SortOrder *int    `json:"sort_order"`
+}
+
+// UpdateSortOrders は材料名ごとの集計の表示順をまとめて保存する。値は整数であること以外は検査しない。
+func (h *IngredientSettingHandler) UpdateSortOrders(w http.ResponseWriter, r *http.Request) {
+	var reqs []ingredientSortOrderRequest
+	if err := json.NewDecoder(r.Body).Decode(&reqs); err != nil || reqs == nil {
+		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+		return
+	}
+	orders := make([]model.IngredientSortOrder, 0, len(reqs))
+	for _, q := range reqs {
+		if q.Name == nil || *q.Name == "" || q.SortOrder == nil {
+			writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+			return
+		}
+		orders = append(orders, model.IngredientSortOrder{Name: *q.Name, SortOrder: *q.SortOrder})
+	}
+	saved, err := h.svc.SaveSortOrders(r.Context(), orders)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }
 
 func (h *IngredientSettingHandler) List(w http.ResponseWriter, r *http.Request) {

@@ -20,6 +20,14 @@
   @media (hover: hover) {
     #summary-table :is(.breakdown-button, .unit-button):hover { background: none; color: #555; }
   }
+  .name-wrap { display: flex; align-items: center; }
+  .name-wrap > span:last-child { min-width: 0; }
+  .order-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: #bbb; cursor: grab; touch-action: none; }
+  #summary-table.sorting .order-grip { cursor: grabbing; }
+  #summary-table.sorting tr:not(.dragging) { transition: transform 0.15s; }
+  #summary-table tr.dragging { position: relative; z-index: 1; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+  #summary-table tr.dragging td { background: #fff; border-top-color: transparent; }
+  @media (prefers-reduced-motion: reduce) { #summary-table.sorting tr:not(.dragging) { transition: none; } }
   .summary-warning { display: flex; align-items: center; gap: 0.4rem; color: #8a6d00; }
   .summary-warning .ti { color: #e0a800; }
   .amount-warning { color: #e0a800; margin-right: 0.3rem; }

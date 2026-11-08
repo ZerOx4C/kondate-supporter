@@ -22,3 +22,7 @@ func (s *IngredientSettingService) List(ctx context.Context) ([]model.Ingredient
 func (s *IngredientSettingService) SaveUnit(ctx context.Context, name, unit string) (model.IngredientSetting, error) {
 	return s.repo.SaveUnit(ctx, name, unit)
 }
+
+func (s *IngredientSettingService) SaveSortOrders(ctx context.Context, orders []model.IngredientSortOrder) ([]model.IngredientSetting, error) {
+	return s.repo.SaveSortOrders(ctx, orders)
+}

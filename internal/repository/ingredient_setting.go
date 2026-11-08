@@ -17,7 +17,7 @@ func NewIngredientSettingRepository(db *sql.DB) *IngredientSettingRepository {
 
 // List は材料名ごとの設定を名前順に返す。0件のときは空スライスを返す。
 func (r *IngredientSettingRepository) List(ctx context.Context) ([]model.IngredientSetting, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT name, unit FROM ingredient_settings ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT name, unit, sort_order FROM ingredient_settings ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (r *IngredientSettingRepository) List(ctx context.Context) ([]model.Ingredi
 	settings := []model.IngredientSetting{}
 	for rows.Next() {
 		var s model.IngredientSetting
-		if err := rows.Scan(&s.Name, &s.Unit); err != nil {
+		if err := rows.Scan(&s.Name, &s.Unit, &s.SortOrder); err != nil {
 			return nil, err
 		}
 		settings = append(settings, s)
@@ -40,6 +40,29 @@ func (r *IngredientSettingRepository) SaveUnit(ctx context.Context, name, unit s
 	err := r.db.QueryRowContext(ctx,
 		`INSERT INTO ingredient_settings (name, unit) VALUES (?, ?)
 		ON CONFLICT(name) DO UPDATE SET unit = excluded.unit
-		RETURNING name, unit`, name, unit).Scan(&s.Name, &s.Unit)
+		RETURNING name, unit, sort_order`, name, unit).Scan(&s.Name, &s.Unit, &s.SortOrder)
 	return s, err
+}
+
+// SaveSortOrders は材料名ごとの集計の表示順を1トランザクションで保存し、保存した設定を渡した順に返す。
+// 設定の行が無ければ作る。0件のときは空スライスを返す。
+func (r *IngredientSettingRepository) SaveSortOrders(ctx context.Context, orders []model.IngredientSortOrder) ([]model.IngredientSetting, error) {
+	saved := make([]model.IngredientSetting, 0, len(orders))
+	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
+		for _, o := range orders {
+			var s model.IngredientSetting
+			if err := tx.QueryRowContext(ctx,
+				`INSERT INTO ingredient_settings (name, sort_order) VALUES (?, ?)
+				ON CONFLICT(name) DO UPDATE SET sort_order = excluded.sort_order
+				RETURNING name, unit, sort_order`, o.Name, o.SortOrder).Scan(&s.Name, &s.Unit, &s.SortOrder); err != nil {
+				return err
+			}
+			saved = append(saved, s)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
