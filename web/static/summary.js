@@ -6,6 +6,7 @@ const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
 let loadSeq = 0;
 let periodDays = 1;
+let adjusting = false;
 
 function compareText(a, b) {
   return amountCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
@@ -214,7 +215,15 @@ async function loadSummary() {
   }
   currentGroups = groups;
   updateWarning();
-  for (const s of groups) {
+  renderTable();
+  table.hidden = false;
+}
+
+// 調整モードのときだけ単位を切り替える列(セルごと)を出す
+function renderTable() {
+  const body = $("summary-table").querySelector("tbody");
+  body.replaceChildren();
+  for (const s of currentGroups) {
     const tr = document.createElement("tr");
     const nameCell = document.createElement("td");
     nameCell.textContent = s.name;
@@ -222,29 +231,31 @@ async function loadSummary() {
     renderAmount(amountCell, s);
     tr.append(nameCell, amountCell);
 
-    const unitCell = document.createElement("td");
-    unitCell.className = "unit-cell";
-    if (s.units.length >= 2) {
-      const unitButton = document.createElement("button");
-      unitButton.type = "button";
-      unitButton.className = "icon-only unit-button";
-      const unitLabel = "「" + s.name + "」の単位を切り替える";
-      unitButton.title = unitLabel;
-      unitButton.setAttribute("aria-label", unitLabel);
-      const unitIcon = document.createElement("i");
-      unitIcon.className = "ti ti-repeat";
-      unitIcon.setAttribute("aria-hidden", "true");
-      unitButton.appendChild(unitIcon);
-      unitButton.addEventListener("click", () => {
-        s.unit = s.units[(s.units.indexOf(s.unit) + 1) % s.units.length];
-        saveUnit(s.name, s.unit);
-        s.amounts = computeAmounts(s);
-        renderAmount(amountCell, s);
-        updateWarning();
-      });
-      unitCell.appendChild(unitButton);
+    if (adjusting) {
+      const unitCell = document.createElement("td");
+      unitCell.className = "unit-cell";
+      if (s.units.length >= 2) {
+        const unitButton = document.createElement("button");
+        unitButton.type = "button";
+        unitButton.className = "icon-only unit-button";
+        const unitLabel = "「" + s.name + "」の単位を切り替える";
+        unitButton.title = unitLabel;
+        unitButton.setAttribute("aria-label", unitLabel);
+        const unitIcon = document.createElement("i");
+        unitIcon.className = "ti ti-repeat";
+        unitIcon.setAttribute("aria-hidden", "true");
+        unitButton.appendChild(unitIcon);
+        unitButton.addEventListener("click", () => {
+          s.unit = s.units[(s.units.indexOf(s.unit) + 1) % s.units.length];
+          saveUnit(s.name, s.unit);
+          s.amounts = computeAmounts(s);
+          renderAmount(amountCell, s);
+          updateWarning();
+        });
+        unitCell.appendChild(unitButton);
+      }
+      tr.appendChild(unitCell);
     }
-    tr.appendChild(unitCell);
 
     const cell = document.createElement("td");
     cell.className = "breakdown-cell";
@@ -264,7 +275,6 @@ async function loadSummary() {
     tr.appendChild(cell);
     body.appendChild(tr);
   }
-  table.hidden = false;
 }
 
 function createBreakdownItem(entry, amountText, warn) {
@@ -331,11 +341,19 @@ onOutsideTap(breakdownDialog, () => breakdownDialog.close());
 breakdownDialog.addEventListener("click", (e) => {
   if (e.target.closest("a")) breakdownDialog.close();
 });
+const adjustButton = $("adjust-button");
+function setAdjusting(on) {
+  adjusting = on;
+  adjustButton.setAttribute("aria-pressed", String(on));
+  renderTable();
+}
+adjustButton.addEventListener("click", () => setAdjusting(!adjusting));
 const periodPicker = setupPeriodPicker($("period-range"), loadSummary);
 loadSummary();
 // 戻るでキャッシュから復元されたとき、献立で変えた期間と、献立・詳細で変えた中身を反映する
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) {
+    setAdjusting(false);
     periodPicker.reload();
     loadSummary();
   }
