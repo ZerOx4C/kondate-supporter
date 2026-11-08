@@ -30,9 +30,8 @@
   #summary-table tr.dragging { position: relative; z-index: 1; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
   #summary-table tr.dragging td { background: #fff; border-top-color: transparent; }
   @media (prefers-reduced-motion: reduce) { #summary-table.sorting tr:not(.dragging) { transition: none; } }
-  .summary-warning { display: flex; align-items: center; gap: 0.4rem; color: #8a6d00; }
-  .summary-warning .ti { color: #e0a800; }
-  .amount-warning { color: #e0a800; margin-right: 0.3rem; }
+  .summary-warning { color: #8a6d00; }
+  .warning-icon { color: #e0a800; margin-right: 0.3rem; vertical-align: -0.125em; }
   #breakdown-list { list-style: none; margin: 0; padding: 0; }
   #breakdown-list li + li { border-top: 1px solid #ddd; }
   .breakdown-link { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.3rem 0; color: inherit; text-decoration: none; }
@@ -80,7 +79,7 @@
   </div>
   <div><button type="button" id="adjust-button" class="icon-only" aria-pressed="false" aria-label="調整モード" title="調整モード"><i class="ti ti-adjustments" aria-hidden="true"></i></button></div>
   <p class="error" id="summary-error"></p>
-  <p id="summary-warning" class="summary-warning" hidden><i class="ti ti-alert-triangle" aria-hidden="true"></i>換算できない量を合計から除いています</p>
+  <p id="summary-warning" class="summary-warning" hidden><i class="ti ti-alert-triangle warning-icon" aria-hidden="true"></i>換算できない量を合計から除いています</p>
   <table id="summary-table" class="amount-table" aria-label="材料の合計" hidden><tbody></tbody></table>
   <p id="summary-empty" hidden>集計する材料がありません</p>
   <p id="summary-all-hidden" hidden>すべての材料を非表示にしています</p>

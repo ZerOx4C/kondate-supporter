@@ -163,7 +163,7 @@ function computeAmounts(group) {
 
 function createWarningIcon() {
   const icon = document.createElement("i");
-  icon.className = "ti ti-alert-triangle amount-warning";
+  icon.className = "ti ti-alert-triangle warning-icon";
   icon.setAttribute("role", "img");
   icon.setAttribute("aria-label", "換算できない量を除いています");
   icon.title = "換算できない量を除いています";
@@ -261,7 +261,7 @@ function createUnsetRow() {
   const tr = document.createElement("tr");
   const nameCell = document.createElement("td");
   const icon = document.createElement("i");
-  icon.className = "ti ti-alert-triangle amount-warning";
+  icon.className = "ti ti-alert-triangle warning-icon";
   icon.setAttribute("aria-hidden", "true");
   nameCell.append(icon, document.createTextNode("材料を未設定の献立"));
   const amountCell = document.createElement("td");
