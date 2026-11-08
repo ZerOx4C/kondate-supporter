@@ -349,7 +349,7 @@ $("sort-button").addEventListener("click", () => {
     else b.removeAttribute("aria-current");
   }
   sortMenu.showModal();
-  placeMenu(sortMenu, $("sort-button"));
+  placeMenu(sortMenu, $("sort-button"), "left");
   options.find((b) => b.dataset.sort === sortOrder).focus();
 });
 onOutsideTap(sortMenu, () => sortMenu.close());
@@ -358,7 +358,7 @@ setupPageNav($("page-nav"));
 setupMainMenu($("menu-button"), $("main-menu"));
 
 window.addEventListener("resize", () => {
-  if (sortMenu.open) placeMenu(sortMenu, $("sort-button"));
+  if (sortMenu.open) placeMenu(sortMenu, $("sort-button"), "left");
 });
 
 const tagDialog = $("tag-dialog");

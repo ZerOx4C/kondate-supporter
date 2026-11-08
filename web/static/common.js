@@ -113,12 +113,13 @@ function formatAmount(format, quantity) {
   return quantity === null ? format : format.replace("{0}", () => String(quantity));
 }
 
-// ボタンの直下に右端をそろえて置く。文書の座標なのでページと一緒にスクロールする
-function placeMenu(menu, anchor) {
+// ボタンの直下に置く。alignが"left"ならボタンの左端に、それ以外は右端にそろえる。文書の座標なのでページと一緒にスクロールする
+function placeMenu(menu, anchor, align = "right") {
   const rect = anchor.getBoundingClientRect();
   const margin = parseFloat(getComputedStyle(document.documentElement).fontSize);
   menu.style.top = rect.bottom + window.scrollY + "px";
-  menu.style.left = Math.max(margin, rect.right + window.scrollX - menu.offsetWidth) + "px";
+  const left = align === "left" ? rect.left : rect.right - menu.offsetWidth;
+  menu.style.left = Math.max(margin, left + window.scrollX) + "px";
 }
 
 // 上部右のメニューボタンと、その下に開くメニュー。一覧・献立・集計で共用
