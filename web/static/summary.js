@@ -1,6 +1,6 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。表の先頭には、材料の行が1つも無いレシピを置いた献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -13,6 +13,19 @@ function compareText(a, b) {
 }
 
 let currentGroups = [];
+// 材料を未設定の献立の行(表の先頭に固定する行の内訳)。currentGroups には入れない(並べ替えや保存に混ざらないようにするため)
+let unsetEntries = [];
+
+// 材料の行が1つも無いレシピを置いた献立の行(候補・メモを除く)を、献立APIの順のまま集める。「適量」だけのレシピは材料の行があるので入れない
+function collectUnsetPlans(plans, recipesById) {
+  const entries = [];
+  for (const plan of plans) {
+    if (plan.recipe_id === null || plan.meal === "candidate") continue;
+    const recipe = recipesById.get(plan.recipe_id);
+    if (recipe && recipe.ingredients.length === 0) entries.push({ plan, recipe });
+  }
+  return entries;
+}
 
 // 表示順は保存した値の昇順、同じ値どうしは材料名の順
 function compareGroups(a, b) {
@@ -207,6 +220,7 @@ async function loadSummary() {
   $("summary-empty").hidden = true;
   $("summary-all-hidden").hidden = true;
   currentGroups = [];
+  unsetEntries = [];
   updateWarning();
   const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
   if (failed) {
@@ -218,12 +232,54 @@ async function loadSummary() {
   const settingsByName = new Map(settingsRes.value.map((s) => [s.name, s]));
   const recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
   const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value), settingsByName);
-  if (groups.length === 0) {
-    $("summary-empty").hidden = false;
-    return;
-  }
   currentGroups = groups;
+  unsetEntries = collectUnsetPlans(plansRes.value, recipesById);
+  $("summary-empty").hidden = groups.length > 0;
   renderTable();
+}
+
+function createBreakdownCell(label, onClick) {
+  const cell = document.createElement("td");
+  cell.className = "breakdown-cell";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-only breakdown-button";
+  button.setAttribute("aria-haspopup", "dialog");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  const icon = document.createElement("i");
+  icon.className = "ti ti-info-circle";
+  icon.setAttribute("aria-hidden", "true");
+  button.appendChild(icon);
+  button.addEventListener("click", onClick);
+  cell.appendChild(button);
+  return cell;
+}
+
+// 表の先頭に固定する行。表示順・非表示・単位は変えられないので、調整モードでも掴む部分・非表示ボタン・単位ボタンは出さない(単位のセルだけ空けて内訳ボタンの位置をそろえる)
+function createUnsetRow() {
+  const tr = document.createElement("tr");
+  const nameCell = document.createElement("td");
+  const icon = document.createElement("i");
+  icon.className = "ti ti-alert-triangle amount-warning";
+  icon.setAttribute("aria-hidden", "true");
+  nameCell.append(icon, document.createTextNode("材料を未設定の献立"));
+  const amountCell = document.createElement("td");
+  amountCell.textContent = unsetEntries.length + "件";
+  tr.append(nameCell, amountCell);
+  if (adjusting) {
+    const unitCell = document.createElement("td");
+    unitCell.className = "unit-cell";
+    tr.appendChild(unitCell);
+  }
+  tr.appendChild(createBreakdownCell("「材料を未設定の献立」の内訳", openUnsetBreakdown));
+  return tr;
+}
+
+function openUnsetBreakdown() {
+  $("breakdown-dialog-title").textContent = "「材料を未設定の献立」の内訳";
+  $("breakdown-list").replaceChildren(...unsetEntries.map((e) => createBreakdownItem(e, "", false)));
+  $("breakdown-dialog").showModal();
 }
 
 // 調整モードのときだけ、単位を切り替える列(セルごと)と、掴む部分・非表示ボタンを出し、非表示の行も薄くして出す
@@ -332,25 +388,11 @@ function renderTable() {
       tr.appendChild(unitCell);
     }
 
-    const cell = document.createElement("td");
-    cell.className = "breakdown-cell";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "icon-only breakdown-button";
-    button.setAttribute("aria-haspopup", "dialog");
-    const label = "「" + s.name + "」の内訳";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    const icon = document.createElement("i");
-    icon.className = "ti ti-info-circle";
-    icon.setAttribute("aria-hidden", "true");
-    button.appendChild(icon);
-    button.addEventListener("click", () => openBreakdown(s));
-    cell.appendChild(button);
-    tr.appendChild(cell);
+    tr.appendChild(createBreakdownCell("「" + s.name + "」の内訳", () => openBreakdown(s)));
     body.appendChild(tr);
   }
-  table.hidden = shown === 0;
+  if (unsetEntries.length > 0) body.prepend(createUnsetRow());
+  table.hidden = shown === 0 && unsetEntries.length === 0;
   $("summary-all-hidden").hidden = !(currentGroups.length > 0 && shown === 0);
   updateWarning();
 }
