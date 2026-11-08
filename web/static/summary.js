@@ -1,6 +1,6 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位はDBに材料名ごとに保存する)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -12,34 +12,13 @@ function compareText(a, b) {
   return amountCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-const UNITS_KEY = "kondate.summary.units";
 let currentGroups = [];
 
-// 材料名ごとに覚えた表示単位 { 材料名: 書式 }。読めないときは空
-function loadSavedUnits() {
-  const units = Object.create(null);
-  try {
-    const saved = JSON.parse(localStorage.getItem(UNITS_KEY));
-    if (saved !== null && typeof saved === "object" && !Array.isArray(saved)) {
-      for (const [name, format] of Object.entries(saved)) {
-        if (typeof format === "string") units[name] = format;
-      }
-    }
-  } catch {
-    // 読めないときは覚えていないものとして扱う
-  }
-  return units;
-}
-
-// 別のタブで覚えた単位を消さないよう、毎回読み直して1件だけ書き換える
-function saveUnit(name, format) {
-  try {
-    const units = loadSavedUnits();
-    units[name] = format;
-    localStorage.setItem(UNITS_KEY, JSON.stringify(units));
-  } catch {
-    // 保存できなくても画面は使える
-  }
+// 単位はDBに保存するようにしたので、端末に残った古い単位の記憶を消す
+try {
+  localStorage.removeItem("kondate.summary.units");
+} catch {
+  // 消せなくても画面は使える
 }
 
 // 平均換算量の元。全レシピの材料のうち、同じ材料名(完全一致)で量と参考量の両方に0でない数があり、書式が違う行から、
@@ -82,7 +61,8 @@ function conversionRatio(pairs, from, to) {
 // 期間内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
 // 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
 // (同じ行の同じ単位は1回、毎日の行も1回と数える)
-function collectIngredients(plans, recipesById, days, conversions) {
+// savedUnits は DBに保存した単位 Map<材料名, 書式>
+function collectIngredients(plans, recipesById, days, conversions, savedUnits) {
   const groups = new Map();
   for (const plan of plans) {
     if (plan.recipe_id === null || plan.meal === "candidate") continue;
@@ -112,13 +92,13 @@ function collectIngredients(plans, recipesById, days, conversions) {
       }
     }
   }
-  const saved = loadSavedUnits();
   const result = [...groups.values()].sort((a, b) => compareText(a.name, b.name));
   for (const group of result) {
     group.units = [...group.counts.values()]
       .sort((a, b) => b.all - a.all || b.quantity - a.quantity || compareText(a.format, b.format))
       .map((c) => c.format);
-    group.unit = group.units.includes(saved[group.name]) ? saved[group.name] : group.units[0];
+    const saved = savedUnits.get(group.name);
+    group.unit = group.units.includes(saved) ? saved : group.units[0];
     group.amounts = computeAmounts(group);
   }
   return result;
@@ -187,9 +167,10 @@ async function loadSummary() {
   periodDays = days;
   const from = toIsoDate(start);
   const to = toIsoDate(addDays(start, days - 1));
-  const [recipesRes, plansRes] = await Promise.allSettled([
+  const [recipesRes, plansRes, settingsRes] = await Promise.allSettled([
     api("GET", "/api/recipes"),
     api("GET", "/api/plans?from=" + from + "&to=" + to),
+    api("GET", "/api/ingredient-settings"),
   ]);
   if (seq !== loadSeq) return;
 
@@ -200,15 +181,19 @@ async function loadSummary() {
   $("summary-empty").hidden = true;
   currentGroups = [];
   updateWarning();
-  if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
-    const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
-    $("summary-error").textContent = "集計を読み込めませんでした: " + reason.message;
+  const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
+  if (failed) {
+    $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
     return;
   }
   $("summary-error").textContent = "";
 
+  const savedUnits = new Map();
+  for (const setting of settingsRes.value) {
+    if (typeof setting.unit === "string") savedUnits.set(setting.name, setting.unit);
+  }
   const recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
-  const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value));
+  const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value), savedUnits);
   if (groups.length === 0) {
     $("summary-empty").hidden = false;
     return;
@@ -245,12 +230,27 @@ function renderTable() {
         unitIcon.className = "ti ti-repeat";
         unitIcon.setAttribute("aria-hidden", "true");
         unitButton.appendChild(unitIcon);
-        unitButton.addEventListener("click", () => {
-          s.unit = s.units[(s.units.indexOf(s.unit) + 1) % s.units.length];
-          saveUnit(s.name, s.unit);
-          s.amounts = computeAmounts(s);
-          renderAmount(amountCell, s);
-          updateWarning();
+        unitButton.addEventListener("click", async () => {
+          // 保存の応答を待つ間は押しても何もしない(続けて送った要求の届く順が入れ替わるのを防ぐ)
+          if (s.savingUnit) return;
+          $("summary-error").textContent = "";
+          const prev = s.unit;
+          const applyUnit = (unit) => {
+            s.unit = unit;
+            s.amounts = computeAmounts(s);
+            renderAmount(amountCell, s);
+            updateWarning();
+          };
+          applyUnit(s.units[(s.units.indexOf(prev) + 1) % s.units.length]);
+          s.savingUnit = true;
+          try {
+            await api("PUT", "/api/ingredient-settings/unit", { name: s.name, unit: s.unit });
+          } catch (err) {
+            applyUnit(prev);
+            $("summary-error").textContent = "単位を保存できませんでした: " + err.message;
+          } finally {
+            s.savingUnit = false;
+          }
         });
         unitCell.appendChild(unitButton);
       }
