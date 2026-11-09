@@ -23,7 +23,12 @@ input[type="text"], textarea { display: block; width: 100%; box-sizing: border-b
 input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
 input[type="text"] { min-height: 44px; }
 textarea { resize: vertical; }
-input[list]::-webkit-calendar-picker-indicator { display: none !important; }
+@media (hover: hover) {
+  input[list]::-webkit-calendar-picker-indicator { display: none !important; }
+}
+@media (hover: none) {
+  input[list]::-webkit-list-button { display: block; -webkit-appearance: none; appearance: none; width: 20px; height: 20px; opacity: 1; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9h12l-6 7z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9h12l-6 7z'/%3E%3C/svg%3E") center / contain no-repeat; }
+}
 .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
 .tag { display: inline-flex; align-items: center; font-size: 0.85rem; line-height: 1.4; padding: 0.1rem 0.5rem; color: #555; background: #f0f0f0; border: 1px solid #999; border-radius: 8px; overflow-wrap: anywhere; }
 .tags.removable .tag { padding: 0 0 0 0.75rem; font-size: 1rem; }
