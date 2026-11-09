@@ -224,6 +224,8 @@ function setupPeriodPicker(group, onChange) {
     startButton.setAttribute("aria-label", "開始日: " + formatDay(start));
     daysButton.textContent = String(days);
     daysButton.setAttribute("aria-label", "日数: " + days + "日間");
+    // 欄を直接押されたときに今の開始日から選べるよう、表示のたびにそろえる
+    startInput.value = toIsoDate(start);
   }
 
   function changed() {
@@ -257,8 +259,8 @@ function setupPeriodPicker(group, onChange) {
     changed();
   });
 
+  // 欄が前面にあり、タップやマウスは欄が直接受ける。ボタンのclickはキーボード操作のとき
   startButton.addEventListener("click", () => {
-    startInput.value = toIsoDate(start);
     if (typeof startInput.showPicker === "function") {
       try {
         startInput.showPicker();
@@ -269,9 +271,21 @@ function setupPeriodPicker(group, onChange) {
     }
     startInput.focus();
   });
+  // PCのブラウザには、欄を押しても日付選択を開かないものがあるため
+  startInput.addEventListener("click", () => {
+    if (typeof startInput.showPicker !== "function") return;
+    try {
+      startInput.showPicker();
+    } catch {
+      // ブラウザが自分で開いた場合などは何もしない
+    }
+  });
   startInput.addEventListener("change", () => {
     const date = startInput.value ? parseIsoDate(startInput.value) : null;
-    if (!date) return;
+    if (!date) {
+      startInput.value = toIsoDate(start);
+      return;
+    }
     start = date;
     changed();
   });
