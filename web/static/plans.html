@@ -49,6 +49,9 @@
   body[data-mode="edit"] .plan-read-only { display: none; }
   body:is([data-mode="view"], [data-mode="bulk"]) .plan-panel { overflow: hidden; }
   body[data-mode="bulk"] #daily-area { display: none; }
+  /* 閲覧・一括交換の人数の表示はリンクの中にあるので、リンクの高さいっぱいに伸ばし、あるパネルだけリンクの右の余白を外して、個別編集の人数ボタンと同じく右端まで塗る */
+  .plan-panel-link > span.plan-servings { align-self: stretch; }
+  body:is([data-mode="view"], [data-mode="bulk"]) .plan-panel-link:has(> span.plan-servings) { padding-right: 0; }
   .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .period-options-left { display: flex; gap: 0.5rem; }
   #mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
