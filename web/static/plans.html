@@ -83,8 +83,8 @@
   .plan-meal-row[data-meal="dinner"] .plan-bulk-grip { border-color: #af6aa7; }
   body[data-mode="bulk"] .plan-bulk-grip { display: flex; }
   body[data-mode="bulk"] .plan-meal:empty + .plan-bulk-grip { display: none; }
-  /* 一括交換では帯の中のパネルを区切り線で1枚につなぐ(空の帯は個別編集と同じ見た目のまま) */
-  body[data-mode="bulk"] .plan-meal:not(:empty) { padding-left: 0; gap: 0; }
+  /* 一括交換では帯の中のパネルを区切り線で1枚につなぐ(空の帯は個別編集と同じ見た目のまま。パネルのある帯は最低の高さを外し、掴む部分とパネルの高さをそろえる) */
+  body[data-mode="bulk"] .plan-meal:not(:empty) { padding-left: 0; gap: 0; min-height: 0; }
   body[data-mode="bulk"] .plan-meal > .plan-panel { border-radius: 0; }
   body[data-mode="bulk"] .plan-meal > .plan-panel + .plan-panel { border-top: none; }
   body[data-mode="bulk"] .plan-meal > .plan-panel:first-child { border-top-right-radius: 8px; }
