@@ -15,7 +15,9 @@ var (
 	ErrPeriodInvalid = errors.New("期間が不正です")
 	ErrMealInvalid   = errors.New("時間帯が不正です")
 
-	ErrMemoRequired = errors.New("メモを入力してください")
+	ErrSwapSameArea = errors.New("入れ替え元と入れ替え先が同じです")
+
+	ErrMemoRequired =errors.New("メモを入力してください")
 
 	ErrPlanServingsInvalid = errors.New("人数は1〜99の整数にしてください")
 
@@ -134,6 +136,30 @@ func (s *PlanService) Move(ctx context.Context, id int64, date, meal *string, in
 		return e, ErrPlanNotFound
 	}
 	return e, err
+}
+
+// checkDateArea は日付の行の朝・昼・夜のエリアだけを受け付ける。毎日・候補は日付が無いので日付の誤りにする。
+func checkDateArea(date, meal *string) error {
+	if date == nil {
+		return ErrDateInvalid
+	}
+	_, err := checkArea(date, meal)
+	return err
+}
+
+// Swap は2つのエリアの中身(レシピとメモの全行)をまとめて入れ替える。
+// どちらも日付の行の朝・昼・夜だけで、同じエリアどうしは受け付けない。片方が空なら、もう片方の行を移すだけになる。
+func (s *PlanService) Swap(ctx context.Context, fromDate, fromMeal, toDate, toMeal *string) error {
+	if err := checkDateArea(fromDate, fromMeal); err != nil {
+		return err
+	}
+	if err := checkDateArea(toDate, toMeal); err != nil {
+		return err
+	}
+	if *fromDate == *toDate && *fromMeal == *toMeal {
+		return ErrSwapSameArea
+	}
+	return s.repo.Swap(ctx, *fromDate, *fromMeal, *toDate, *toMeal)
 }
 
 // UpdateMemo はメモの行idの文を書き換える。前後の空白を除いて保存し、空なら書き換えない。

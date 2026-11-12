@@ -97,6 +97,30 @@ func (h *PlanHandler) Move(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
+type planAreaRequest struct {
+	Date *string `json:"date"`
+	Meal *string `json:"meal"`
+}
+
+type planSwapRequest struct {
+	From *planAreaRequest `json:"from"`
+	To   *planAreaRequest `json:"to"`
+}
+
+// Swap は2つの時間帯のエリアの中身をまとめて入れ替える。
+func (h *PlanHandler) Swap(w http.ResponseWriter, r *http.Request) {
+	var req planSwapRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.From == nil || req.To == nil {
+		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+		return
+	}
+	if err := h.svc.Swap(r.Context(), req.From.Date, req.From.Meal, req.To.Date, req.To.Meal); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusNoContent, nil)
+}
+
 type planMemoRequest struct {
 	Memo *string `json:"memo"`
 }

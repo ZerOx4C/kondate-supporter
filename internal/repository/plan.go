@@ -137,6 +137,21 @@ func (r *PlanRepository) Move(ctx context.Context, id int64, date, meal *string,
 	return e, err
 }
 
+// Swap は2つのエリア(fromDate・fromMealとtoDate・toMeal)にある行のdateとmealをまとめて入れ替える。
+// positionは変えないので、それぞれのエリアの中の並び順は保たれる。片方が空なら、もう片方の行を移すだけになる。
+// 1文のUPDATEで、SETの右辺は更新前の値で評価されるため、2つの列を同時に入れ替えられる。
+func (r *PlanRepository) Swap(ctx context.Context, fromDate, fromMeal, toDate, toMeal string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE plans SET
+			date = CASE WHEN date IS ? AND meal IS ? THEN ? ELSE ? END,
+			meal = CASE WHEN date IS ? AND meal IS ? THEN ? ELSE ? END
+		WHERE (date IS ? AND meal IS ?) OR (date IS ? AND meal IS ?)`,
+		fromDate, fromMeal, toDate, fromDate,
+		fromDate, fromMeal, toMeal, fromMeal,
+		fromDate, fromMeal, toDate, toMeal)
+	return err
+}
+
 // UpdateMemo はメモの行idの文を書き換え、書き換えた行を返す。行が無いときとレシピの行のときはErrNotFoundを返す。
 func (r *PlanRepository) UpdateMemo(ctx context.Context, id int64, memo string) (model.Plan, error) {
 	e, err := scanPlan(r.db.QueryRowContext(ctx,
