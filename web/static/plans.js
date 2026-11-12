@@ -4,6 +4,7 @@
 // 期間の右の切り替えでオフにした時間帯の帯は、各日付で出さず、置き先にもしない
 // 端末の今日の日付の見出しは強調する
 // 期間選択UIは common.js の部品で、集計と共用する
+// 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・外すボタン・人数とメモの書き換えを出さない)と個別編集(それらを出す)を行き来する
 // 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモのパネルを押すと文を書き換えられる
 
 const MEALS_KEY = "kondate.plans.meals";
@@ -59,6 +60,31 @@ function setupMealToggle() {
       applyShownMeals();
     });
   }
+}
+
+// 表示モード。切り替えボタンを押すたびに配列の次へ移り、最後の次は先頭に戻る。開くたびに先頭(閲覧)から始め、覚えない。
+// 見た目の出し分けはCSSが body の data-mode で行う(切り替えでパネルを作り直さない)
+const MODES = [
+  { key: "view", label: "閲覧", icon: "ti-eye" },
+  { key: "edit", label: "個別編集", icon: "ti-pencil" },
+];
+let mode = MODES[0];
+
+function applyMode() {
+  document.body.dataset.mode = mode.key;
+  const button = $("mode-toggle");
+  button.setAttribute("aria-label", "表示モード: " + mode.label);
+  button.title = "表示モード: " + mode.label;
+  $("mode-icon").className = "ti " + mode.icon;
+}
+
+// ドラッグ中は、掴む部分や候補の区画が消えて掴んだときに測った置き先の位置がずれるので切り替えない
+function setupModeToggle() {
+  $("mode-toggle").addEventListener("click", () => {
+    if (planDrag) return;
+    mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+    applyMode();
+  });
 }
 
 function renderDayAreas() {
@@ -186,8 +212,8 @@ function updateDayCounts() {
 }
 
 // レシピのパネルとメモのパネルの共通部分。planIdは行のid。候補・毎日・各日付のすべてのパネルに付ける。
-// nameは外すボタンの読み上げ名、contentは掴む部分と外すボタンの間に入れる要素
-function createPanelBase(planId, name, content) {
+// nameは外すボタンの読み上げ名、contentsは掴む部分と外すボタンの間に入れる要素
+function createPanelBase(planId, name, ...contents) {
   const li = document.createElement("li");
   li.className = "plan-panel";
   li.dataset.planId = planId;
@@ -216,7 +242,7 @@ function createPanelBase(planId, name, content) {
     if (next) next.querySelector(".plan-remove").focus();
   });
 
-  li.append(grip, content, remove);
+  li.append(grip, ...contents, remove);
   return li;
 }
 
@@ -249,10 +275,11 @@ function createRecipePanel(recipe, plan) {
   name.className = "plan-name";
   name.textContent = recipe.name;
   link.appendChild(name);
+  // レシピの人数が0(未設定)のときは、元の人数が無く量を換算できないので人数は出さない
+  if (recipe.servings > 0) link.appendChild(createServingsView());
   const li = createPanelBase(plan.id, recipe.name, link);
   li.dataset.recipeId = recipe.id;
   li.dataset.servings = plan.servings ?? "";
-  // レシピの人数が0(未設定)のときは、元の人数が無く量を換算できないので人数のボタンを出さない
   if (recipe.servings > 0) {
     li.querySelector(".plan-remove").before(createServingsButton(li));
     renderServings(li);
@@ -260,11 +287,28 @@ function createRecipePanel(recipe, plan) {
   return li;
 }
 
-// 献立の人数を変えるダイアログを開くボタン。表示はrenderServingsが決める
+// 閲覧モードの人数の表示。押せない表示で、リンクの中に入れる(パネルのどこを押しても詳細へ移る)。表示はrenderServingsが決める。
+// リンクの中の要素のaria-labelは読まれないので、読み上げ名は見えない文字で持つ
+function createServingsView() {
+  const view = document.createElement("span");
+  view.className = "plan-servings plan-read-only";
+  const icon = document.createElement("i");
+  icon.className = "ti ti-user";
+  icon.setAttribute("aria-hidden", "true");
+  const number = document.createElement("span");
+  number.className = "plan-servings-number";
+  number.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "plan-sr-only";
+  view.append(icon, number, label);
+  return view;
+}
+
+// 献立の人数を変えるダイアログを開くボタン(個別編集モードだけで出す)。表示はrenderServingsが決める
 function createServingsButton(li) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "plan-servings";
+  button.className = "plan-servings plan-edit-only";
   button.setAttribute("aria-haspopup", "dialog");
   const icon = document.createElement("i");
   icon.className = "ti ti-user";
@@ -286,31 +330,43 @@ function recipeServingsOf(li) {
   return recipesById.get(Number(li.dataset.recipeId)).servings;
 }
 
-// 人数のボタンの数字・色・title・読み上げ名を、献立の人数とレシピの人数から求め直す
+// 人数のボタン(個別編集)と表示(閲覧)の数字・色・title・読み上げ名を、献立の人数とレシピの人数から求め直す。
+// 閲覧用はリンクの中でボタンより前にあるので、探すときは button. / span. まで書く
 function renderServings(li) {
-  const button = li.querySelector(".plan-servings");
-  if (!button) return;
+  const button = li.querySelector("button.plan-servings");
+  const view = li.querySelector("span.plan-servings");
+  if (!button || !view) return;
   const recipeCount = recipeServingsOf(li);
   const own = planServingsOf(li);
   const shown = own ?? recipeCount;
   const changed = own !== null && own !== recipeCount;
+  const label = changed ? shown + "人分、" + recipeCount + "人分から変更" : shown + "人分";
+  const title = changed ? recipeCount + "人分から変更" : shown + "人分";
   button.querySelector("span").textContent = String(shown);
   button.classList.toggle("changed", changed);
-  button.title = changed ? recipeCount + "人分から変更" : shown + "人分";
-  button.setAttribute("aria-label", changed ? shown + "人分、" + recipeCount + "人分から変更" : shown + "人分");
+  button.title = title;
+  button.setAttribute("aria-label", label);
+  view.querySelector(".plan-servings-number").textContent = String(shown);
+  view.classList.toggle("changed", changed);
+  view.title = title;
+  view.querySelector(".plan-sr-only").textContent = "、" + label;
 }
 
-// メモのパネルは移る先が無いので、リンクではなく押すと文を書き換えるダイアログを開くボタンにする
+// メモのパネルは移る先が無いので、リンクにはしない。個別編集では押すと文を書き換えるダイアログを開くボタン、閲覧では押せない表示にする
 function createMemoPanel(memo, planId) {
   const body = document.createElement("button");
   body.type = "button";
-  body.className = "plan-panel-body";
+  body.className = "plan-panel-body plan-edit-only";
   body.setAttribute("aria-haspopup", "dialog");
-  body.appendChild(createThumbPlaceholder("ti-note"));
-  const name = document.createElement("span");
-  name.className = "plan-name";
-  body.appendChild(name);
-  const li = createPanelBase(planId, memo, body);
+  const view = document.createElement("span");
+  view.className = "plan-panel-body plan-read-only";
+  for (const el of [body, view]) {
+    el.appendChild(createThumbPlaceholder("ti-note"));
+    const name = document.createElement("span");
+    name.className = "plan-name";
+    el.appendChild(name);
+  }
+  const li = createPanelBase(planId, memo, body, view);
   setMemoText(li, memo);
   body.addEventListener("click", () => {
     if (loading || saving || planDrag) return;
@@ -322,9 +378,10 @@ function createMemoPanel(memo, planId) {
 // メモのパネルの文と、それを出すtitle・外すボタンの読み上げ名を揃えて書き換える
 function setMemoText(li, memo) {
   li.dataset.memo = memo;
-  const body = li.querySelector(".plan-panel-body");
-  body.title = memo;
-  body.querySelector(".plan-name").textContent = memo;
+  for (const body of li.querySelectorAll(".plan-panel-body")) {
+    body.title = memo;
+    body.querySelector(".plan-name").textContent = memo;
+  }
   const remove = li.querySelector(".plan-remove");
   remove.title = "「" + memo + "」を外す";
   remove.setAttribute("aria-label", remove.title);
@@ -349,7 +406,7 @@ function setupMemoDialog() {
   const close = () => {
     if (saving) return;
     dialog.close();
-    const body = editing && editing.isConnected && editing.querySelector(".plan-panel-body");
+    const body = editing && editing.isConnected && editing.querySelector("button.plan-panel-body");
     (body || $("memo-add")).focus();
   };
 
@@ -445,7 +502,7 @@ function setupServingsDialog() {
   const close = () => {
     if (saving) return;
     dialog.close();
-    const button = target && target.isConnected && target.querySelector(".plan-servings");
+    const button = target && target.isConnected && target.querySelector("button.plan-servings");
     if (button) button.focus();
   };
 
@@ -762,6 +819,8 @@ const periodPicker = setupPeriodPicker($("period-range"), () => {
 });
 setupMealToggle();
 setupCollapseAll();
+setupModeToggle();
+applyMode();
 setupMemoDialog();
 setupServingsDialog();
 $("daily-toggle").addEventListener("click", () => toggleArea($("daily-toggle")));

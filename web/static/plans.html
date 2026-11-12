@@ -38,10 +38,18 @@
   .plan-panel-link, .plan-panel-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.5rem 0 0; color: inherit; text-decoration: none; border-radius: 0; }
   .plan-panel-body { font: inherit; text-align: left; justify-content: flex-start; background: transparent; border: none; }
   .plan-remove { flex: none; border: none; border-radius: 0 8px 8px 0; background: transparent; }
-  .plan-panel-link:active, .plan-panel-body:active { background: #f0f0f0; }
+  .plan-panel-link:active, button.plan-panel-body:active { background: #f0f0f0; }
   @media (hover: hover) {
-    .plan-panel-link:hover, .plan-panel-body:hover { background: #f0f0f0; }
+    .plan-panel-link:hover, button.plan-panel-body:hover { background: #f0f0f0; }
   }
+  /* 表示モード(body の data-mode)。閲覧では候補の区画・掴む部分・外すボタン・編集用の部品を出さず、編集では閲覧用の部品を出さない。
+     閲覧は縮小画像やリンクの背景がパネルの角丸の角にかかるので切る(編集は入る位置の横線がパネルの外に出るので切らない) */
+  body[data-mode="view"] :is(#candidates-area, .plan-grip, .plan-remove, .plan-edit-only) { display: none; }
+  body[data-mode="edit"] .plan-read-only { display: none; }
+  body[data-mode="view"] .plan-panel { overflow: hidden; }
+  .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .period-options-left { display: flex; gap: 0.5rem; }
+  #mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
   .plan-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; }
   .plan-thumb-placeholder { display: flex; align-items: center; justify-content: center; background: #eee; color: #999; }
   .plan-servings { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; padding: 0 0.5rem; font: inherit; border: none; border-radius: 0; background: transparent; }
@@ -79,7 +87,7 @@
   .plan-meal.drop-end:empty::after { top: 2px; bottom: auto; }
 </style>
 </head>
-<body>
+<body data-mode="view">
 <header>
   <h1>献立</h1>
   <div class="actions">
@@ -141,7 +149,10 @@
       <button type="button" class="period-next icon-only" aria-label="次の期間" title="次の期間"><i class="ti ti-arrow-right" aria-hidden="true"></i></button>
     </div>
     <div class="period-options">
-      <button type="button" id="collapse-all" class="icon-only" aria-label="すべて折り畳み" title="すべて折り畳み"><i class="ti ti-chevrons-up" aria-hidden="true"></i></button>
+      <div class="period-options-left">
+        <button type="button" id="collapse-all" class="icon-only" aria-label="すべて折り畳み" title="すべて折り畳み"><i class="ti ti-chevrons-up" aria-hidden="true"></i></button>
+        <button type="button" id="mode-toggle" aria-label="表示モード: 閲覧" title="表示モード: 閲覧"><i id="mode-icon" class="ti ti-eye" aria-hidden="true"></i><i class="ti ti-repeat" aria-hidden="true"></i></button>
+      </div>
       <div id="meal-toggle" class="button-group" role="group" aria-label="表示する時間帯">
         <button type="button" class="icon-only" data-meal="breakfast" aria-pressed="true" aria-label="朝" title="朝"><i class="ti ti-haze" aria-hidden="true"></i></button>
         <button type="button" class="icon-only" data-meal="lunch" aria-pressed="true" aria-label="昼" title="昼"><i class="ti ti-sun-high" aria-hidden="true"></i></button>
