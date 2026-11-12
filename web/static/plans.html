@@ -12,9 +12,9 @@
   .period-options { display: flex; justify-content: space-between; align-items: center; }
   #meal-toggle button[aria-pressed="true"] { background: #e7f0fa; color: #1a5fb4; }
   /* 時間帯がオフの帯は出さない。親の属性に空白区切りで持つので、期間を変えて帯を作り直しても残る */
-  #day-areas[data-hidden-meals~="breakfast"] .plan-meal[data-meal="breakfast"],
-  #day-areas[data-hidden-meals~="lunch"] .plan-meal[data-meal="lunch"],
-  #day-areas[data-hidden-meals~="dinner"] .plan-meal[data-meal="dinner"] { display: none; }
+  #day-areas[data-hidden-meals~="breakfast"] .plan-meal-row[data-meal="breakfast"],
+  #day-areas[data-hidden-meals~="lunch"] .plan-meal-row[data-meal="lunch"],
+  #day-areas[data-hidden-meals~="dinner"] .plan-meal-row[data-meal="dinner"] { display: none; }
   #day-areas[data-hidden-meals~="breakfast"][data-hidden-meals~="lunch"][data-hidden-meals~="dinner"] .plan-day { display: none; }
   /* オフの時間帯の件数。0件は薄く、1件以上は隠れた帯にパネルがあるので赤で出す */
   #day-areas[data-hidden-meals~="breakfast"] .plan-day-count[data-meal="breakfast"].plan-day-count-zero,
@@ -43,10 +43,12 @@
     .plan-panel-link:hover, button.plan-panel-body:hover { background: #f0f0f0; }
   }
   /* 表示モード(body の data-mode)。閲覧では候補の区画・掴む部分・外すボタン・編集用の部品を出さず、編集では閲覧用の部品を出さない。
+     一括交換はパネルを閲覧と同じ見せ方にし、さらに毎日の区画を隠して、帯ごとの掴む部分だけを出す。
      閲覧は縮小画像やリンクの背景がパネルの角丸の角にかかるので切る(編集は入る位置の横線がパネルの外に出るので切らない) */
-  body[data-mode="view"] :is(#candidates-area, .plan-grip, .plan-remove, .plan-edit-only) { display: none; }
+  body:is([data-mode="view"], [data-mode="bulk"]) :is(#candidates-area, .plan-grip, .plan-remove, .plan-edit-only) { display: none; }
   body[data-mode="edit"] .plan-read-only { display: none; }
-  body[data-mode="view"] .plan-panel { overflow: hidden; }
+  body:is([data-mode="view"], [data-mode="bulk"]) .plan-panel { overflow: hidden; }
+  body[data-mode="bulk"] #daily-area { display: none; }
   .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .period-options-left { display: flex; gap: 0.5rem; }
   #mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
@@ -65,9 +67,18 @@
   .plan-ghost { position: fixed; margin: 0; z-index: 10; pointer-events: none; list-style: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
   .plan-day { border: 1px solid #ccc; border-radius: 8px; overflow: hidden; }
   .plan-meal { border: none; border-radius: 0; }
-  .plan-meal[data-meal="breakfast"] { background: #e7f1f8; }
-  .plan-meal[data-meal="lunch"] { background: #fff1db; }
-  .plan-meal[data-meal="dinner"] { background: #efe6ee; }
+  .plan-meal-row { display: flex; }
+  .plan-meal-row > .plan-meal { flex: 1; min-width: 0; }
+  .plan-meal-row[data-meal="breakfast"] { background: #e7f1f8; }
+  .plan-meal-row[data-meal="lunch"] { background: #fff1db; }
+  .plan-meal-row[data-meal="dinner"] { background: #efe6ee; }
+  /* 一括交換の帯を掴む部分。DOMでは ul の後ろに置き、orderで左端に出す(空の帯では :empty + で隠す) */
+  .plan-bulk-grip { display: none; order: -1; width: 44px; flex: none; align-items: center; justify-content: center; color: #999; touch-action: none; cursor: grab; }
+  body[data-mode="bulk"] .plan-bulk-grip { display: flex; }
+  body[data-mode="bulk"] .plan-meal:empty + .plan-bulk-grip { display: none; }
+  .plan-meal-row.drop-target { box-shadow: inset 0 0 0 2px #3b82f6; }
+  .plan-meal-row.plan-dragging > * { opacity: 0.4; }
+  .plan-ghost.plan-meal-row { border-radius: 8px; overflow: hidden; }
   .plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
   .plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
   .plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
@@ -169,7 +180,7 @@
     <ul class="plan-list" id="candidates" data-date="" data-meal="candidate"></ul>
   </section>
 
-  <section class="plan-area plan-target" aria-labelledby="daily-title">
+  <section class="plan-area plan-target" id="daily-area" aria-labelledby="daily-title">
     <h2><button type="button" id="daily-toggle" class="plan-area-toggle" aria-expanded="true" aria-controls="daily-list"><i class="ti ti-chevron-down" aria-hidden="true"></i><span id="daily-title">毎日</span></button></h2>
     <p class="error"></p>
     <ul class="plan-list" id="daily-list" data-date=""></ul>

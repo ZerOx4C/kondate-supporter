@@ -4,7 +4,7 @@
 // 期間の右の切り替えでオフにした時間帯の帯は、各日付で出さず、置き先にもしない
 // 端末の今日の日付の見出しは強調する
 // 期間選択UIは common.js の部品で、集計と共用する
-// 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・外すボタン・人数とメモの書き換えを出さない)と個別編集(それらを出す)を行き来する
+// 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・外すボタン・人数とメモの書き換えを出さない)と個別編集(それらを出す)と一括交換(閲覧と同じ見せ方で、候補と毎日を出さず、朝・昼・夜の帯の中身をまるごと別の帯と入れ替える)を行き来する
 // 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモのパネルを押すと文を書き換えられる
 
 const MEALS_KEY = "kondate.plans.meals";
@@ -67,6 +67,7 @@ function setupMealToggle() {
 const MODES = [
   { key: "view", label: "閲覧", icon: "ti-eye" },
   { key: "edit", label: "個別編集", icon: "ti-pencil" },
+  { key: "bulk", label: "一括交換", icon: "ti-edit-bulk" },
 ];
 let mode = MODES[0];
 
@@ -76,6 +77,7 @@ function applyMode() {
   button.setAttribute("aria-label", "表示モード: " + mode.label);
   button.title = "表示モード: " + mode.label;
   $("mode-icon").className = "ti " + mode.icon;
+  updateCollapseAll();
 }
 
 // ドラッグ中は、掴む部分や候補の区画が消えて掴んだときに測った置き先の位置がずれるので切り替えない
@@ -129,12 +131,23 @@ function renderDayAreas() {
     day.className = "plan-day";
     day.id = "day-body-" + i;
     for (const [meal, label] of MEALS) {
+      const row = document.createElement("div");
+      row.className = "plan-meal-row";
+      row.dataset.meal = meal;
       const list = document.createElement("ul");
       list.className = "plan-list plan-meal";
       list.dataset.date = toIsoDate(addDays(periodStart, i));
       list.dataset.meal = meal;
       list.setAttribute("aria-label", label);
-      day.appendChild(list);
+      const grip = document.createElement("span");
+      grip.className = "plan-bulk-grip";
+      grip.setAttribute("aria-hidden", "true");
+      const gripIcon = document.createElement("i");
+      gripIcon.className = "ti ti-grip-vertical";
+      grip.appendChild(gripIcon);
+      grip.addEventListener("pointerdown", startPlanDrag);
+      row.append(list, grip);
+      day.appendChild(row);
     }
     section.append(h2, error, day);
     areas.push(section);
@@ -170,9 +183,14 @@ function setAreaExpanded(toggle, expanded) {
   $(toggle.getAttribute("aria-controls")).hidden = !expanded;
 }
 
+// 一括交換では毎日の区画を出さないので、一括開閉は各日付だけにする(見えない毎日を開閉しない)
+function collapseTargets() {
+  return document.querySelectorAll(mode.key === "bulk" ? "#day-areas .plan-area-toggle" : ".plan-area-toggle");
+}
+
 // 毎日と各日付の見出しのボタン(候補は畳まない)のどれか1つでも開いているか
 function anyAreaExpanded() {
-  return [...document.querySelectorAll(".plan-area-toggle")].some((t) => t.getAttribute("aria-expanded") === "true");
+  return [...collapseTargets()].some((t) => t.getAttribute("aria-expanded") === "true");
 }
 
 // 一括開閉ボタンの名前とアイコンを、今の開閉から求め直す(状態は別に持たない)
@@ -190,7 +208,7 @@ function setupCollapseAll() {
   $("collapse-all").addEventListener("click", () => {
     if (planDrag) return;
     const expand = !anyAreaExpanded();
-    for (const toggle of document.querySelectorAll(".plan-area-toggle")) setAreaExpanded(toggle, expand);
+    for (const toggle of collapseTargets()) setAreaExpanded(toggle, expand);
     updateCollapseAll();
   });
 }
@@ -620,9 +638,13 @@ function startPlanDrag(e) {
   if (loading || saving || planDrag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
   e.preventDefault();
   const handle = e.currentTarget;
-  const panel = handle.closest(".plan-panel");
+  // 一括交換は帯ごと(行)を動かす。以降の panel は動かすもの(パネル、または帯の行)
+  const bulk = handle.classList.contains("plan-bulk-grip");
+  const panel = bulk ? handle.closest(".plan-meal-row") : handle.closest(".plan-panel");
+  const bulkList = bulk ? panel.querySelector(".plan-meal") : null;
+  if (bulk && bulkList.children.length === 0) return;
   const panelRect = panel.getBoundingClientRect();
-  const placed = panel.parentElement !== $("candidates");
+  const placed = !bulk && panel.parentElement !== $("candidates");
   // 置き先は毎日と、各日付の表示している朝・昼・夜の帯。後ろに区画ごとの予備を置き、日付の見出しやエラー欄の上で
   // 離したときは区画の表示している最初の帯の先頭に入れる
   const measure = (rect, list) => ({
@@ -640,10 +662,11 @@ function startPlanDrag(e) {
   // 畳んだ毎日・日付は枠の大きさが0で入った先も見えないので、枠も区画も置き先にしない。オフの帯も同じ
   const folded = (el) => el.closest(".plan-area").querySelector(".plan-area-toggle")?.getAttribute("aria-expanded") === "false";
   const shown = (list) => !list.classList.contains("plan-meal") || shownMeals.has(list.dataset.meal);
-  const targets = Array.from(document.querySelectorAll(".plan-target .plan-list"))
+  // 一括交換の置き先は各日付の帯だけ。測る範囲は掴む部分の列も含めた行全体
+  const targets = Array.from(document.querySelectorAll(bulk ? "#day-areas .plan-meal" : ".plan-target .plan-list"))
     .filter((list) => !folded(list) && shown(list))
-    .map((list) => measure(list.getBoundingClientRect(), list));
-  for (const section of document.querySelectorAll(".plan-target")) {
+    .map((list) => measure(bulk ? list.parentElement.getBoundingClientRect() : list.getBoundingClientRect(), list));
+  for (const section of document.querySelectorAll(bulk ? "#day-areas .plan-target" : ".plan-target")) {
     if (folded(section)) continue;
     const first = Array.from(section.querySelectorAll(".plan-list")).find(shown);
     if (first) targets.push(measure(section.getBoundingClientRect(), first)); // 3つともオフの日付は区画も置き先にしない
@@ -673,6 +696,8 @@ function startPlanDrag(e) {
     clientX: e.clientX,
     clientY: e.clientY,
     targets,
+    bulk,
+    list: bulkList,
     drop: null,
     frame: 0,
   };
@@ -716,8 +741,14 @@ function updatePlanDrag() {
   const y = d.clientY + window.scrollY;
   const target = d.targets.find((t) => x >= t.left && x <= t.right && y >= t.top && y <= t.bottom);
   clearDropMarks();
-  if (!target) {
+  if (!target || (d.bulk && target.list === d.list)) {
     d.drop = null;
+    return;
+  }
+  if (d.bulk) {
+    // 入れ替えは帯の中の位置に意味が無いので、横線は出さず帯全体に縁を付ける
+    target.list.parentElement.classList.add("drop-target");
+    d.drop = { target };
     return;
   }
   target.list.classList.add("drop-target");
@@ -749,7 +780,37 @@ function endPlanDrag(commit) {
   clearDropMarks();
   planDrag = null;
   if (!commit || !d.drop) return;
-  movePlan(d.panel, d.drop.target, d.drop.index);
+  if (d.bulk) swapMeals(d.list, d.drop.target.list);
+  else movePlan(d.panel, d.drop.target, d.drop.index);
+}
+
+// 一括交換。2つの帯の中身をすぐ入れ替えて保存し、失敗したら元に戻して、移動元の日付の見出しの下に理由を出す。
+// 移動先が空なら移すだけになる(APIも同じ)
+async function swapMeals(fromList, toList) {
+  if (fromList === toList) return;
+  const fromError = fromList.closest(".plan-area").querySelector(".error");
+  const toError = toList.closest(".plan-area").querySelector(".error");
+  fromError.textContent = "";
+  toError.textContent = "";
+  const fromPanels = [...fromList.children];
+  const toPanels = [...toList.children];
+  fromList.replaceChildren(...toPanels);
+  toList.replaceChildren(...fromPanels);
+  updateDayCounts();
+  saving = true;
+  try {
+    await api("POST", "/api/plans/swap", {
+      from: { date: fromList.dataset.date, meal: fromList.dataset.meal },
+      to: { date: toList.dataset.date, meal: toList.dataset.meal },
+    });
+  } catch (err) {
+    fromList.replaceChildren(...fromPanels);
+    toList.replaceChildren(...toPanels);
+    updateDayCounts();
+    fromError.textContent = "入れ替えられませんでした: " + err.message;
+  } finally {
+    saving = false;
+  }
 }
 
 function dateOf(list) {
