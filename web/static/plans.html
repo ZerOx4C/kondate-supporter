@@ -43,7 +43,7 @@
     .plan-panel-link:hover, button.plan-panel-body:hover { background: #f0f0f0; }
   }
   /* 表示モード(body の data-mode)。閲覧では候補の区画・掴む部分・外すボタン・編集用の部品を出さず、編集では閲覧用の部品を出さない。
-     一括交換はパネルを閲覧と同じ見せ方にし、さらに毎日の区画を隠して、帯ごとの掴む部分だけを出す。
+     一括交換はパネルの中身を閲覧と同じ見せ方にし、帯の中のパネルを1枚につないで左端に帯ごとの掴む部分を出し、毎日の区画を隠す。
      閲覧は縮小画像やリンクの背景がパネルの角丸の角にかかるので切る(編集は入る位置の横線がパネルの外に出るので切らない) */
   body:is([data-mode="view"], [data-mode="bulk"]) :is(#candidates-area, .plan-grip, .plan-remove, .plan-edit-only) { display: none; }
   body[data-mode="edit"] .plan-read-only { display: none; }
@@ -75,10 +75,20 @@
   .plan-meal-row[data-meal="breakfast"] { background: #e7f1f8; }
   .plan-meal-row[data-meal="lunch"] { background: #fff1db; }
   .plan-meal-row[data-meal="dinner"] { background: #efe6ee; }
-  /* 一括交換の帯を掴む部分。DOMでは ul の後ろに置き、orderで左端に出す(空の帯では :empty + で隠す) */
-  .plan-bulk-grip { display: none; order: -1; width: 44px; flex: none; align-items: center; justify-content: center; color: #999; touch-action: none; cursor: grab; }
+  /* 一括交換の帯を掴む部分。DOMでは ul の後ろに置き、orderで左端に出す(空の帯では :empty + で隠す)。
+     帯の余白の中で、つないだパネルの左端に付けて1枚の枠に見せる(枠の色はパネルと同じ) */
+  .plan-bulk-grip { display: none; order: -1; width: 44px; flex: none; align-items: center; justify-content: center; color: #999; touch-action: none; cursor: grab; margin: 0.5rem 0 0.5rem 0.5rem; background: #fff; border: 1px solid #999; border-right: none; border-radius: 8px 0 0 8px; }
+  .plan-meal-row[data-meal="breakfast"] .plan-bulk-grip { border-color: #5995c0; }
+  .plan-meal-row[data-meal="lunch"] .plan-bulk-grip { border-color: #d99426; }
+  .plan-meal-row[data-meal="dinner"] .plan-bulk-grip { border-color: #af6aa7; }
   body[data-mode="bulk"] .plan-bulk-grip { display: flex; }
   body[data-mode="bulk"] .plan-meal:empty + .plan-bulk-grip { display: none; }
+  /* 一括交換では帯の中のパネルを区切り線で1枚につなぐ(空の帯は個別編集と同じ見た目のまま) */
+  body[data-mode="bulk"] .plan-meal:not(:empty) { padding-left: 0; gap: 0; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel { border-radius: 0; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel + .plan-panel { border-top: none; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel:first-child { border-top-right-radius: 8px; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel:last-child { border-bottom-right-radius: 8px; }
   .plan-meal-row.drop-target { box-shadow: inset 0 0 0 2px #3b82f6; }
   .plan-meal-row.plan-dragging > * { opacity: 0.4; }
   .plan-ghost.plan-meal-row { border-radius: 8px; overflow: hidden; }
