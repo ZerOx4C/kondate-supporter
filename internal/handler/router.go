@@ -40,6 +40,7 @@ func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHan
 	mux.HandleFunc("PUT /api/plans/{id}", plans.Move)
 	mux.HandleFunc("PUT /api/plans/{id}/memo", plans.UpdateMemo)
 	mux.HandleFunc("PUT /api/plans/{id}/servings", plans.UpdateServings)
+	mux.HandleFunc("PUT /api/plans/{id}/ingredient-changes", plans.UpdateIngredientChanges)
 	mux.HandleFunc("DELETE /api/plans/{id}", plans.Delete)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/plans.html", http.StatusFound)

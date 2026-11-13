@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"kondate-supporter/internal/model"
@@ -16,11 +17,25 @@ func NewPlanRepository(db *sql.DB) *PlanRepository {
 	return &PlanRepository{db: db}
 }
 
-const planColumns = "id, date, meal, recipe_id, memo, servings"
+// planColumns はmodel.Planの各フィールドに対応するSELECT/RETURNING列。
+// 末尾の2つは、削除状態の材料(名前・番号順)と追加した材料(保存した順)のJSON配列で、無ければ"[]"。scanPlanが読む。
+const planColumns = `id, date, meal, recipe_id, memo, servings,
+	(SELECT json_group_array(json_object('name', r.name, 'occurrence', r.occurrence) ORDER BY r.name, r.occurrence)
+		FROM plan_removed_ingredients r WHERE r.plan_id = plans.id),
+	(SELECT json_group_array(json_object('name', a.name, 'quantity', a.quantity, 'format', a.format,
+			'reference_quantity', a.reference_quantity, 'reference_format', a.reference_format) ORDER BY a.position)
+		FROM plan_added_ingredients a WHERE a.plan_id = plans.id)`
 
 func scanPlan(row interface{ Scan(...any) error }) (model.Plan, error) {
 	var e model.Plan
-	err := row.Scan(&e.ID, &e.Date, &e.Meal, &e.RecipeID, &e.Memo, &e.Servings)
+	var removed, added string
+	if err := row.Scan(&e.ID, &e.Date, &e.Meal, &e.RecipeID, &e.Memo, &e.Servings, &removed, &added); err != nil {
+		return e, err
+	}
+	if err := json.Unmarshal([]byte(removed), &e.IngredientChanges.Removed); err != nil {
+		return e, err
+	}
+	err := json.Unmarshal([]byte(added), &e.IngredientChanges.Added)
 	return e, err
 }
 
@@ -170,6 +185,45 @@ func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings 
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
+	return e, err
+}
+
+// UpdateIngredientChanges はレシピの行idの材料の変更を丸ごと置き換え、置き換えた行を返す。
+// addedは並び順どおりに保存する。行が無いときとメモの行のときはErrNotFoundを返す。
+func (r *PlanRepository) UpdateIngredientChanges(ctx context.Context, id int64, removed []model.RemovedIngredient, added []model.Ingredient) (model.Plan, error) {
+	var e model.Plan
+	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM plans WHERE id = ? AND recipe_id IS NOT NULL`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_removed_ingredients WHERE plan_id = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_added_ingredients WHERE plan_id = ?`, id); err != nil {
+			return err
+		}
+		for _, rm := range removed {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO plan_removed_ingredients (plan_id, name, occurrence) VALUES (?, ?, ?)`,
+				id, rm.Name, rm.Occurrence); err != nil {
+				return err
+			}
+		}
+		for i, ing := range added {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO plan_added_ingredients (plan_id, position, name, quantity, format, reference_quantity, reference_format) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				id, i, ing.Name, ing.Quantity, ing.Format, ing.ReferenceQuantity, ing.ReferenceFormat); err != nil {
+				return err
+			}
+		}
+		e, err = scanPlan(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plans WHERE id = ?`, id))
+		return err
+	})
 	return e, err
 }
 

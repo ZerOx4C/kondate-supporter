@@ -187,6 +187,29 @@ func (s *PlanService) UpdateServings(ctx context.Context, id int64, servings *in
 	return e, err
 }
 
+// UpdateIngredientChanges はレシピの行idの材料の変更を丸ごと置き換える。
+// addedはレシピの材料と同じ規則で検査し(行番号はaddedでの番号)、removedは同じ組を1つにまとめる。
+// 検査の誤りは行の有無より先に返す。
+func (s *PlanService) UpdateIngredientChanges(ctx context.Context, id int64, removed []model.RemovedIngredient, added []IngredientInput) (model.Plan, error) {
+	ings, err := normalizeIngredients(added)
+	if err != nil {
+		return model.Plan{}, err
+	}
+	seen := map[model.RemovedIngredient]bool{}
+	uniq := []model.RemovedIngredient{}
+	for _, rm := range removed {
+		if !seen[rm] {
+			seen[rm] = true
+			uniq = append(uniq, rm)
+		}
+	}
+	e, err := s.repo.UpdateIngredientChanges(ctx, id, uniq, ings)
+	if errors.Is(err, repository.ErrNotFound) {
+		return e, ErrPlanNotFound
+	}
+	return e, err
+}
+
 // Delete は置いた行idを献立から外す。レシピは変えない。
 func (s *PlanService) Delete(ctx context.Context, id int64) error {
 	return s.repo.Delete(ctx, id)

@@ -175,6 +175,43 @@ func (h *PlanHandler) UpdateServings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
+type planRemovedIngredientRequest struct {
+	Name       *string `json:"name"`
+	Occurrence *int64  `json:"occurrence"`
+}
+
+type planIngredientChangesRequest struct {
+	Removed []planRemovedIngredientRequest `json:"removed"`
+	Added   []ingredientRequest            `json:"added"`
+}
+
+// UpdateIngredientChanges は献立の行の材料の変更を丸ごと置き換える。removed・addedのキーが無い・nullは空として扱う。
+func (h *PlanHandler) UpdateIngredientChanges(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	var req planIngredientChangesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+		return
+	}
+	removed := make([]model.RemovedIngredient, 0, len(req.Removed))
+	for _, rm := range req.Removed {
+		if rm.Name == nil || *rm.Name == "" || rm.Occurrence == nil || *rm.Occurrence < 0 {
+			writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+			return
+		}
+		removed = append(removed, model.RemovedIngredient{Name: *rm.Name, Occurrence: *rm.Occurrence})
+	}
+	e, err := h.svc.UpdateIngredientChanges(r.Context(), id, removed, ingredientInputs(req.Added))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
 func (h *PlanHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
 	if !ok {

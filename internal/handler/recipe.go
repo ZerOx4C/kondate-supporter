@@ -41,9 +41,9 @@ type ingredientRequest struct {
 	ReferenceAmount string `json:"reference_amount"`
 }
 
-func (r recipeRequest) ingredientInputs() []service.IngredientInput {
-	out := make([]service.IngredientInput, len(r.Ingredients))
-	for i, ing := range r.Ingredients {
+func ingredientInputs(reqs []ingredientRequest) []service.IngredientInput {
+	out := make([]service.IngredientInput, len(reqs))
+	for i, ing := range reqs {
 		out[i] = service.IngredientInput{Name: ing.Name, Amount: ing.Amount, ReferenceAmount: ing.ReferenceAmount}
 	}
 	return out
@@ -117,7 +117,7 @@ func (h *RecipeHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Create(r.Context(), req.Name, req.Body, servings, req.Tags, req.ingredientInputs())
+	rec, err := h.svc.Create(r.Context(), req.Name, req.Body, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -139,7 +139,7 @@ func (h *RecipeHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Update(r.Context(), id, req.Name, req.Body, servings, req.Tags, req.ingredientInputs())
+	rec, err := h.svc.Update(r.Context(), id, req.Name, req.Body, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
