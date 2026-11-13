@@ -208,6 +208,7 @@ function savePeriod(start, days) {
 
 // 期間選択UI。groupは期間の枠で、中の部品はクラスで探す(common.jsは画面の要素IDを参照しない)。
 // 利用者の操作で期間が変わったとき、保存と枠の表示の更新の後にonChangeを呼ぶ。
+// 期間に端末の今日が無いときは、今日に近付く方の矢印を強調する(期間を変えたとき・画面に戻ったときに判定し直す)。
 // period() は今の期間、reload() は覚えた期間の読み直し(変わったらtrue。onChangeは呼ばない)
 function setupPeriodPicker(group, onChange) {
   const prev = group.querySelector(".period-prev");
@@ -218,6 +219,24 @@ function setupPeriodPicker(group, onChange) {
   const daysInput = group.querySelector(".period-days-input");
   let { start, days } = loadPeriod();
   let editingDays = false;
+  // 「(今日はこちら)」を足す前の名前。HTMLに書いた名前を元にする
+  const prevLabel = prev.getAttribute("aria-label");
+  const nextLabel = next.getAttribute("aria-label");
+
+  // 今日に近付く方の矢印なら強調し、読み上げ名とtitleに「(今日はこちら)」を足す。そうでなければ元に戻す
+  function setTowardToday(button, label, on) {
+    const name = on ? label + "(今日はこちら)" : label;
+    button.classList.toggle("period-toward-today", on);
+    button.setAttribute("aria-label", name);
+    button.title = name;
+  }
+
+  // 期間に端末の今日が無いときだけ、今日のある側の矢印を強調する(日付はYYYY-MM-DDの文字列で比べる)
+  function markToday() {
+    const today = toIsoDate(new Date());
+    setTowardToday(prev, prevLabel, today < toIsoDate(start));
+    setTowardToday(next, nextLabel, today > toIsoDate(addDays(start, days - 1)));
+  }
 
   function render() {
     startButton.textContent = formatDay(start);
@@ -226,6 +245,7 @@ function setupPeriodPicker(group, onChange) {
     daysButton.setAttribute("aria-label", "日数: " + days + "日間");
     // 欄を直接押されたときに今の開始日から選べるよう、表示のたびにそろえる
     startInput.value = toIsoDate(start);
+    markToday();
   }
 
   function changed() {
@@ -311,6 +331,12 @@ function setupPeriodPicker(group, onChange) {
     }
   });
   daysInput.addEventListener("blur", () => endDaysEdit(true));
+
+  // 開いたまま日付をまたいでも今日の向きを合わせ直す(タブやアプリから戻ったとき・戻るでキャッシュから復元されたとき)
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") markToday();
+  });
+  window.addEventListener("pageshow", markToday);
 
   render();
   return {
