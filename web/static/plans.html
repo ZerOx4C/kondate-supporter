@@ -76,17 +76,18 @@
   .plan-meal-row[data-meal="lunch"] { background: #fff1db; }
   .plan-meal-row[data-meal="dinner"] { background: #efe6ee; }
   /* 一括交換の帯を掴む部分。DOMでは ul の後ろに置き、orderで左端に出す(空の帯では :empty + で隠す)。
-     帯の余白の中で、つないだパネルの左端に付けて1枚の枠に見せる(枠の色はパネルと同じ) */
+     帯の余白の中で、つないだパネルの左端に付けて1枚の枠に見せる(外枠の色はパネルと同じ。パネルとの間に線は入れない) */
   .plan-bulk-grip { display: none; order: -1; width: 44px; flex: none; align-items: center; justify-content: center; color: #999; touch-action: none; cursor: grab; margin: 0.5rem 0 0.5rem 0.5rem; background: #fff; border: 1px solid #999; border-right: none; border-radius: 8px 0 0 8px; }
   .plan-meal-row[data-meal="breakfast"] .plan-bulk-grip { border-color: #5995c0; }
   .plan-meal-row[data-meal="lunch"] .plan-bulk-grip { border-color: #d99426; }
   .plan-meal-row[data-meal="dinner"] .plan-bulk-grip { border-color: #af6aa7; }
   body[data-mode="bulk"] .plan-bulk-grip { display: flex; }
   body[data-mode="bulk"] .plan-meal:empty + .plan-bulk-grip { display: none; }
-  /* 一括交換では帯の中のパネルを区切り線で1枚につなぐ(空の帯は個別編集と同じ見た目のまま。パネルのある帯は最低の高さを外し、掴む部分とパネルの高さをそろえる) */
+  /* 一括交換では帯の中のパネルを薄いグレーの区切り線で1枚につなぐ(空の帯は個別編集と同じ見た目のまま。パネルのある帯は最低の高さを外し、掴む部分とパネルの高さをそろえる) */
   body[data-mode="bulk"] .plan-meal:not(:empty) { padding-left: 0; gap: 0; min-height: 0; }
-  body[data-mode="bulk"] .plan-meal > .plan-panel { border-radius: 0; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel { border-radius: 0; border-left: none; }
   body[data-mode="bulk"] .plan-meal > .plan-panel + .plan-panel { border-top: none; }
+  body[data-mode="bulk"] .plan-meal > .plan-panel:not(:last-child) { border-bottom-color: #ddd; }
   body[data-mode="bulk"] .plan-meal > .plan-panel:first-child { border-top-right-radius: 8px; }
   body[data-mode="bulk"] .plan-meal > .plan-panel:last-child { border-bottom-right-radius: 8px; }
   .plan-meal-row.drop-target { box-shadow: inset 0 0 0 2px #3b82f6; }
