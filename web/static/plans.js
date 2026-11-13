@@ -292,6 +292,7 @@ function createRecipePanel(recipe, plan) {
   name.className = "plan-name";
   name.textContent = recipe.name;
   link.appendChild(name);
+  link.appendChild(createIngredientsMark());
   // レシピの人数が0(未設定)のときは、元の人数が無く量を換算できないので人数は出さない
   if (recipe.servings > 0) link.appendChild(createServingsView());
   const li = createPanelBase(plan.id, recipe.name, link);
@@ -299,6 +300,7 @@ function createRecipePanel(recipe, plan) {
   li.dataset.servings = plan.servings ?? "";
   li.dataset.ingredientChanges = JSON.stringify(plan.ingredient_changes);
   if (recipe.servings > 0) renderServings(li);
+  renderIngredientsMark(li);
   return li;
 }
 
@@ -565,6 +567,49 @@ function ingredientChangesOf(li) {
   return JSON.parse(li.dataset.ingredientChanges);
 }
 
+// レシピの材料それぞれの、同じ名前の中で並び順の何番目か(0始まり。数の無い行も数える)。
+// 数え方は summary.js・recipe.js とそろえる(変えるときは3か所を直す)
+function occurrencesOf(ingredients) {
+  const seen = new Map();
+  return ingredients.map((i) => {
+    const n = seen.get(i.name) ?? 0;
+    seen.set(i.name, n + 1);
+    return n;
+  });
+}
+
+// 材料の変更が効いているか。追加が1件以上あるか、レシピに今ある組を削除状態にしているとき。
+// レシピに無い組は集計・詳細と同じく無視する
+function ingredientsChanged(li) {
+  const changes = ingredientChangesOf(li);
+  if (changes.added.length > 0) return true;
+  const recipe = recipesById.get(Number(li.dataset.recipeId));
+  const occurrences = occurrencesOf(recipe.ingredients);
+  return recipe.ingredients.some((i, index) =>
+    changes.removed.some((r) => r.name === i.name && r.occurrence === occurrences[index]));
+}
+
+// 材料を変更した印(全モード共通)。人数と同じくリンクの中に入れ、読み上げ名は見えない文字で持つ。
+// 要素は常に作り、出す・出さないはhiddenだけで切り替える
+function createIngredientsMark() {
+  const mark = document.createElement("span");
+  mark.className = "plan-ingredients-mark";
+  mark.title = "材料を変更";
+  mark.hidden = true;
+  const icon = document.createElement("i");
+  icon.className = "ti ti-carrot";
+  icon.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "plan-sr-only";
+  label.textContent = "、材料を変更";
+  mark.append(icon, label);
+  return mark;
+}
+
+function renderIngredientsMark(li) {
+  li.querySelector(".plan-ingredients-mark").hidden = !ingredientsChanged(li);
+}
+
 // 献立だけの材料を変えるダイアログ。レシピの材料は書き換えられない行で並べ、削除ボタンで削除状態を切り替える。
 // 足す材料は別のパネルに入力欄の行で並べる。保存の結果を待ってから閉じ、失敗したら理由を出して入力を残す。
 // 外側のタップでは閉じず、キャンセルとEscは確認なしで破棄する。送信中は閉じない。変わっていない保存は送らずに閉じる
@@ -701,10 +746,9 @@ function setupIngredientsDialog() {
     const planServings = planServingsOf(li);
     error.textContent = "";
     setDisabled(false);
-    const seen = new Map();
-    recipeList.replaceChildren(...recipe.ingredients.map((i) => {
-      const occurrence = seen.get(i.name) ?? 0;
-      seen.set(i.name, occurrence + 1);
+    const occurrences = occurrencesOf(recipe.ingredients);
+    recipeList.replaceChildren(...recipe.ingredients.map((i, index) => {
+      const occurrence = occurrences[index];
       const removed = changes.removed.some((r) => r.name === i.name && r.occurrence === occurrence);
       return createRecipeRow(i, occurrence, removed, recipe, planServings);
     }));
@@ -748,6 +792,7 @@ function setupIngredientsDialog() {
         added: addedRows(),
       });
       target.dataset.ingredientChanges = JSON.stringify(res.ingredient_changes);
+      renderIngredientsMark(target);
       saving = false;
       close();
     } catch (err) {
