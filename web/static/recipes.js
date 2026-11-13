@@ -1,8 +1,14 @@
 "use strict";
 
 let recipes = [];
-let allTags = []; // id昇順
-let selectedTags = []; // 常にallTagsと同じ並び
+// 絞り込みの種類ごとの文言・URLのキー・アイコンと、レシピから値を取り出す関数。キーの並びが札の並び
+const FILTERS = {
+  tag: { noun: "タグ", param: "tag", icon: "ti-tag", values: (r) => r.tags },
+  ingredient: { noun: "材料", param: "ingredient", icon: "ti-carrot", values: (r) => r.ingredients.map((i) => i.name) },
+};
+const allValues = { tag: [], ingredient: [] }; // tagはid昇順、ingredientは使っているレシピが多い順
+const selectedValues = { tag: [], ingredient: [] }; // 常にallValuesと同じ並び
+let dialogKind = "tag"; // 絞り込みダイアログで今扱っている種類
 let searchKeyword = ""; // 検索のキーワード(前後の空白は除く)
 let searchScope = "name"; // 探す対象(name / body)
 let sortOrder = "new"; // 並び順(new / name / cooked-desc / cooked-asc)
@@ -34,9 +40,9 @@ function matchesKeyword(text, keyword) {
   return normalizeForSearch(keyword).split(/\s+/).filter(Boolean).every((w) => target.includes(w));
 }
 
-function readSelectedFromUrl() {
-  const names = new URLSearchParams(location.search).getAll("tag");
-  return allTags.filter((t) => names.includes(t));
+function readSelectedFromUrl(kind) {
+  const names = new URLSearchParams(location.search).getAll(FILTERS[kind].param);
+  return allValues[kind].filter((v) => names.includes(v));
 }
 
 function readKeywordFromUrl() {
@@ -59,7 +65,9 @@ function writeUrl() {
   if (searchKeyword !== "") params.set("q", searchKeyword);
   if (searchScope === "body") params.set("scope", "body");
   if (sortOrder !== "new") params.set("sort", sortOrder);
-  for (const t of selectedTags) params.append("tag", t);
+  for (const [kind, f] of Object.entries(FILTERS)) {
+    for (const v of selectedValues[kind]) params.append(f.param, v);
+  }
   const qs = params.toString();
   history.replaceState(null, "", qs ? "?" + qs : location.pathname);
 }
@@ -70,39 +78,54 @@ function matchesSearch(recipe) {
 }
 
 function filteredRecipes() {
-  return recipes.filter((r) => selectedTags.every((t) => r.tags.includes(t)) && matchesSearch(r)).sort(SORT_ORDERS[sortOrder].compare);
+  return recipes.filter((r) => Object.entries(FILTERS).every(([kind, f]) => {
+    const have = f.values(r);
+    return selectedValues[kind].every((v) => have.includes(v));
+  }) && matchesSearch(r)).sort(SORT_ORDERS[sortOrder].compare);
 }
 
-function setSelected(name, on) {
-  const set = new Set(selectedTags);
+function hasSelection() {
+  return Object.values(selectedValues).some((a) => a.length > 0);
+}
+
+function setSelected(kind, name, on) {
+  const set = new Set(selectedValues[kind]);
   if (on) set.add(name);
   else set.delete(name);
-  selectedTags = allTags.filter((t) => set.has(t));
+  selectedValues[kind] = allValues[kind].filter((v) => set.has(v));
   applyFilter();
 }
 
 function applyFilter() {
   writeUrl();
-  renderSelectedTags();
+  renderSelectedFilters();
   renderList();
-  if ($("tag-dialog").open) renderTagOptions();
+  if ($("filter-dialog").open) renderFilterOptions();
 }
 
-function renderSelectedTags() {
-  $("selected-tags").replaceChildren(...selectedTags.map((name) => {
-    const li = document.createElement("li");
-    li.className = "tag";
-    li.append(name);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "icon-only";
-    button.setAttribute("aria-label", "「" + name + "」を外す");
-    button.title = "「" + name + "」を外す";
-    button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
-    button.addEventListener("click", () => setSelected(name, false));
-    li.appendChild(button);
-    return li;
-  }));
+function renderSelectedFilters() {
+  const items = [];
+  for (const [kind, f] of Object.entries(FILTERS)) {
+    for (const name of selectedValues[kind]) {
+      const li = document.createElement("li");
+      li.className = "tag";
+      const icon = document.createElement("i");
+      icon.className = "ti " + f.icon;
+      icon.setAttribute("aria-hidden", "true");
+      li.append(icon, name);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-only";
+      const label = f.noun + "「" + name + "」を外す";
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+      button.addEventListener("click", () => setSelected(kind, name, false));
+      li.appendChild(button);
+      items.push(li);
+    }
+  }
+  $("selected-filters").replaceChildren(...items);
 }
 
 function createAddPanel() {
@@ -156,7 +179,7 @@ function createTile(recipe, maxCooked) {
   }
   const footer = document.createElement("div");
   footer.className = "tile-footer";
-  const selectable = recipe.tags.filter((t) => !selectedTags.includes(t));
+  const selectable = recipe.tags.filter((t) => !selectedValues.tag.includes(t));
   const tags = selectable.filter((t) => t !== POPULAR_TAG);
   if (selectable.length > tags.length) {
     const popular = document.createElement("span");
@@ -271,21 +294,24 @@ function renderList() {
   const shown = filteredRecipes();
   const maxCooked = recipes.reduce((m, r) => Math.max(m, r.cooked_count), 0);
   list.replaceChildren(createAddPanel(), ...shown.map((r) => createTile(r, maxCooked)));
-  $("filter-empty").hidden = !((selectedTags.length > 0 || searchKeyword !== "") && shown.length === 0);
+  $("filter-empty").hidden = !((hasSelection() || searchKeyword !== "") && shown.length === 0);
   fitAllTileTags();
 }
 
-function renderTagOptions() {
-  const keyword = $("tag-search").value.trim();
-  const coTags = new Set(filteredRecipes().flatMap((r) => r.tags));
-  const shown = allTags.filter((t) => selectedTags.includes(t) || (coTags.has(t) && matchesKeyword(t, keyword)));
-  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.tag : undefined;
-  $("tag-options").replaceChildren(...shown.map((name) => {
+function renderFilterOptions() {
+  const kind = dialogKind;
+  const f = FILTERS[kind];
+  const selected = selectedValues[kind];
+  const keyword = $("filter-search").value.trim();
+  const coValues = new Set(filteredRecipes().flatMap(f.values));
+  const shown = allValues[kind].filter((v) => selected.includes(v) || (coValues.has(v) && matchesKeyword(v, keyword)));
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.value : undefined;
+  $("filter-options").replaceChildren(...shown.map((name) => {
     const li = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.dataset.tag = name;
-    const pressed = selectedTags.includes(name);
+    button.dataset.value = name;
+    const pressed = selected.includes(name);
     button.setAttribute("aria-pressed", String(pressed));
     if (pressed) {
       const icon = document.createElement("i");
@@ -294,22 +320,22 @@ function renderTagOptions() {
       button.appendChild(icon);
     }
     button.append(name);
-    button.addEventListener("click", () => setSelected(name, !pressed));
+    button.addEventListener("click", () => setSelected(kind, name, !pressed));
     li.appendChild(button);
     return li;
   }));
-  const empty = $("tag-options-empty");
-  if (shown.every((t) => selectedTags.includes(t))) {
+  const empty = $("filter-options-empty");
+  if (shown.every((v) => selected.includes(v))) {
     empty.textContent = keyword
-      ? "「" + keyword + "」を含む、一緒に選べるタグはありません"
-      : "一緒に選べるタグはありません";
+      ? "「" + keyword + "」を含む、一緒に選べる" + f.noun + "はありません"
+      : "一緒に選べる" + f.noun + "はありません";
     empty.hidden = false;
   } else {
     empty.hidden = true;
   }
   if (focused !== undefined) {
-    const same = [...$("tag-options").querySelectorAll("button")].find((b) => b.dataset.tag === focused);
-    (same || $("tag-dialog-close")).focus();
+    const same = [...$("filter-options").querySelectorAll("button")].find((b) => b.dataset.value === focused);
+    (same || $("filter-dialog-close")).focus();
   }
 }
 
@@ -361,22 +387,29 @@ window.addEventListener("resize", () => {
   if (sortMenu.open) placeMenu(sortMenu, $("sort-button"), "left");
 });
 
-const tagDialog = $("tag-dialog");
-$("tag-filter-button").addEventListener("click", () => {
-  $("tag-search").value = "";
-  renderTagOptions();
-  tagDialog.showModal();
-});
-$("tag-dialog-close").addEventListener("click", () => tagDialog.close());
-onOutsideTap(tagDialog, () => tagDialog.close());
-$("tag-search").addEventListener("input", renderTagOptions);
+const filterDialog = $("filter-dialog");
+function openFilterDialog(kind) {
+  dialogKind = kind;
+  const noun = FILTERS[kind].noun;
+  $("filter-dialog-title").textContent = noun + "で絞り込む";
+  $("filter-search").placeholder = noun + "を探す";
+  $("filter-search").setAttribute("aria-label", noun + "を探す");
+  $("filter-search").value = "";
+  renderFilterOptions();
+  filterDialog.showModal();
+}
+$("tag-filter-button").addEventListener("click", () => openFilterDialog("tag"));
+$("ingredient-filter-button").addEventListener("click", () => openFilterDialog("ingredient"));
+$("filter-dialog-close").addEventListener("click", () => filterDialog.close());
+onOutsideTap(filterDialog, () => filterDialog.close());
+$("filter-search").addEventListener("input", renderFilterOptions);
 
 // タイル上の札を押したら詳細へ移らず、そのタグを絞り込みに加えて先頭へ移る(「+N」と札の外は詳細へ移る)
 $("recipe-list").addEventListener("click", (e) => {
   const tag = e.target.closest(".tile-tags .tag[data-tag]");
   if (!tag) return;
   e.preventDefault();
-  setSelected(tag.dataset.tag, true);
+  setSelected("tag", tag.dataset.tag, true);
   window.scrollTo(0, 0);
 });
 
@@ -414,14 +447,16 @@ async function loadList() {
   const error = $("list-error");
   error.textContent = "";
   try {
-    [recipes, allTags] = await Promise.all([api("GET", "/api/recipes"), api("GET", "/api/tags")]);
+    [recipes, allValues.tag, allValues.ingredient] = await Promise.all([api("GET", "/api/recipes"), api("GET", "/api/tags"), api("GET", "/api/ingredient-names")]);
   } catch (e) {
     recipes = [];
-    allTags = [];
-    selectedTags = [];
+    for (const kind of Object.keys(FILTERS)) {
+      allValues[kind] = [];
+      selectedValues[kind] = [];
+    }
     sortMenu.close();
     $("recipe-list").replaceChildren();
-    $("selected-tags").replaceChildren();
+    $("selected-filters").replaceChildren();
     $("search-box").hidden = true;
     $("filter-bar").hidden = true;
     $("filter-empty").hidden = true;
@@ -435,7 +470,7 @@ async function loadList() {
   updateClearButton();
   searchScope = readScopeFromUrl();
   renderSearchScope();
-  selectedTags = readSelectedFromUrl();
+  for (const kind of Object.keys(FILTERS)) selectedValues[kind] = readSelectedFromUrl(kind);
   sortOrder = readSortFromUrl();
   renderSortButton();
   applyFilter();
