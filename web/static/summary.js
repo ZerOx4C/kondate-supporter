@@ -1,6 +1,6 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。表の先頭には、材料の行が1つも無いレシピを置いた献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -16,13 +16,29 @@ let currentGroups = [];
 // 材料を未設定の献立の行(表の先頭に固定する行の内訳)。currentGroups には入れない(並べ替えや保存に混ざらないようにするため)
 let unsetEntries = [];
 
-// 材料の行が1つも無いレシピを置いた献立の行(候補・メモを除く)を、献立APIの順のまま集める。「適量」だけのレシピは材料の行があるので入れない
+// 献立の行の材料。レシピの材料から削除状態の組(同じ名前の中で並び順の何番目か)を除き、追加した材料を後ろに足す。
+// 番号は量・参考量に数の無い行も含めて数える(plans.js の材料のダイアログと同じ数え方)。レシピに無い組は当たる行が無いので無視する
+function planIngredients(plan, recipe) {
+  const changes = plan.ingredient_changes;
+  const removed = new Set(changes.removed.map((r) => r.name + "\u0000" + r.occurrence));
+  const seen = new Map();
+  const result = [];
+  for (const i of recipe.ingredients) {
+    const occurrence = seen.get(i.name) ?? 0;
+    seen.set(i.name, occurrence + 1);
+    if (!removed.has(i.name + "\u0000" + occurrence)) result.push({ ingredient: i, added: false });
+  }
+  for (const i of changes.added) result.push({ ingredient: i, added: true });
+  return result;
+}
+
+// 材料の変更を反映した後の材料が1つも無い献立の行(候補・メモを除く)を、献立APIの順のまま集める。「適量」だけの材料は行があるので入れない
 function collectUnsetPlans(plans, recipesById) {
   const entries = [];
   for (const plan of plans) {
     if (plan.recipe_id === null || plan.meal === "candidate") continue;
     const recipe = recipesById.get(plan.recipe_id);
-    if (recipe && recipe.ingredients.length === 0) entries.push({ plan, recipe });
+    if (recipe && planIngredients(plan, recipe).length === 0) entries.push({ plan, recipe });
   }
   return entries;
 }
@@ -88,9 +104,10 @@ function collectIngredients(plans, recipesById, days, conversions, settingsByNam
     if (!recipe) continue;
     const times = plan.date === null ? days : 1;
     const ratio = plan.servings !== null && recipe.servings >= 1 ? plan.servings / recipe.servings : 1;
-    const factor = ratio * times;
-    for (const i of recipe.ingredients) {
+    for (const { ingredient: i, added } of planIngredients(plan, recipe)) {
       if (i.quantity === null && i.reference_quantity === null) continue;
+      // 追加した材料は書いたとおりの量なので、人数の倍率は掛けない(毎日の行の日数だけ掛ける)
+      const factor = added ? times : ratio * times;
       let group = groups.get(i.name);
       if (!group) {
         const setting = settingsByName.get(i.name);
