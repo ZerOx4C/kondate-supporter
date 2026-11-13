@@ -643,7 +643,13 @@ function startPlanDrag(e) {
   const panel = bulk ? handle.closest(".plan-meal-row") : handle.closest(".plan-panel");
   const bulkList = bulk ? panel.querySelector(".plan-meal") : null;
   if (bulk && bulkList.children.length === 0) return;
-  const panelRect = panel.getBoundingClientRect();
+  // 一括交換の写しは、掴む部分とつないだパネルの範囲だけにする(帯の地の色と余白は写さない)
+  let ghostRect = panel.getBoundingClientRect();
+  if (bulk) {
+    const grip = handle.getBoundingClientRect();
+    const first = bulkList.firstElementChild.getBoundingClientRect();
+    ghostRect = { left: grip.left, top: grip.top, width: first.right - grip.left, height: grip.height };
+  }
   const placed = !bulk && panel.parentElement !== $("candidates");
   // 置き先は毎日と、各日付の表示している朝・昼・夜の帯。後ろに区画ごとの予備を置き、日付の見出しやエラー欄の上で
   // 離したときは区画の表示している最初の帯の先頭に入れる
@@ -681,8 +687,8 @@ function startPlanDrag(e) {
   const ghost = panel.cloneNode(true);
   ghost.classList.add("plan-ghost");
   ghost.setAttribute("aria-hidden", "true");
-  ghost.style.width = panelRect.width + "px";
-  ghost.style.height = panelRect.height + "px";
+  ghost.style.width = ghostRect.width + "px";
+  ghost.style.height = ghostRect.height + "px";
   document.body.appendChild(ghost);
   panel.classList.add("plan-dragging");
 
@@ -691,8 +697,8 @@ function startPlanDrag(e) {
     handle,
     panel,
     ghost,
-    offsetX: e.clientX - panelRect.left,
-    offsetY: e.clientY - panelRect.top,
+    offsetX: e.clientX - ghostRect.left,
+    offsetY: e.clientY - ghostRect.top,
     clientX: e.clientX,
     clientY: e.clientY,
     targets,

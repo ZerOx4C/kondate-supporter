@@ -92,7 +92,10 @@
   body[data-mode="bulk"] .plan-meal > .plan-panel:last-child { border-bottom-right-radius: 8px; }
   .plan-meal-row.drop-target { box-shadow: inset 0 0 0 2px #3b82f6; }
   .plan-meal-row.plan-dragging > * { opacity: 0.4; }
-  .plan-ghost.plan-meal-row { border-radius: 8px; overflow: hidden; }
+  /* 一括交換の写しは、掴む部分とつないだパネルの範囲だけにする(地の色・余白を外し、影と角丸はその範囲に付く) */
+  .plan-ghost.plan-meal-row[data-meal] { background: transparent; border-radius: 8px; overflow: hidden; }
+  .plan-ghost .plan-meal { padding: 0; }
+  .plan-ghost .plan-bulk-grip { margin: 0; }
   .plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
   .plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
   .plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
