@@ -200,16 +200,41 @@ function renderViewTags(names) {
   }));
 }
 
-// 閲覧表示の材料は名前と量(書式に数量を当てはめた文字列)の2列の表にする。参考量があれば量の後ろに括弧で添える
-function renderViewIngredients(recipe, scale) {
+// 閲覧表示に出す材料の行。献立の行から開いたときは、削除状態の材料(removed)を元の位置に残し、追加した材料(added)を末尾に足す。
+// 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は summary.js の planIngredients・plans.js の材料のダイアログと同じ。変えるときは3か所を直す
+function planIngredientRows(recipe) {
+  if (plan === null) return recipe.ingredients.map((ingredient) => ({ ingredient, removed: false, added: false }));
+  const changes = plan.ingredient_changes;
+  const removed = new Set(changes.removed.map((r) => r.name + "\u0000" + r.occurrence));
+  const seen = new Map();
+  const rows = recipe.ingredients.map((ingredient) => {
+    const occurrence = seen.get(ingredient.name) ?? 0;
+    seen.set(ingredient.name, occurrence + 1);
+    return { ingredient, removed: removed.has(ingredient.name + "\u0000" + occurrence), added: false };
+  });
+  for (const ingredient of changes.added) rows.push({ ingredient, removed: false, added: true });
+  return rows;
+}
+
+// 閲覧表示の材料は名前と量(書式に数量を当てはめた文字列)の2列の表にする。参考量があれば量の後ろに括弧で添える。
+// 追加した材料は人数で換算せず丸めもしない。削除状態の材料は取り消し線で出す
+function renderViewIngredients(rows, recipe, scale) {
   const round = scale !== null && scale.changed;
-  const amount = (format, quantity) => formatAmount(format, quantityText(scaleQuantity(quantity, recipe, scale), round));
-  $("view-ingredients").tBodies[0].replaceChildren(...recipe.ingredients.map((i) => {
+  $("view-ingredients").tBodies[0].replaceChildren(...rows.map(({ ingredient: i, removed, added }) => {
+    const amount = (format, quantity) => added
+      ? formatAmount(format, quantityText(quantity, false))
+      : formatAmount(format, quantityText(scaleQuantity(quantity, recipe, scale), round));
     const tr = document.createElement("tr");
     const reference = i.reference_format === "" ? "" : "(" + amount(i.reference_format, i.reference_quantity) + ")";
     for (const text of [i.name, amount(i.format, i.quantity) + reference]) {
       const td = document.createElement("td");
-      td.textContent = text;
+      if (removed) {
+        const del = document.createElement("del");
+        del.textContent = text;
+        td.append(del);
+      } else {
+        td.textContent = text;
+      }
       tr.append(td);
     }
     return tr;
@@ -658,8 +683,9 @@ function showView(recipe) {
   if (recipe.image_url) viewImage.src = recipe.image_url;
   else viewImage.removeAttribute("src");
   viewImage.hidden = !recipe.image_url;
-  renderViewIngredients(recipe, scale);
-  $("view-ingredients").hidden = recipe.ingredients.length === 0;
+  const ingredientRows = planIngredientRows(recipe);
+  renderViewIngredients(ingredientRows, recipe, scale);
+  $("view-ingredients").hidden = ingredientRows.length === 0;
   renderBody($("view-body"), recipe.body);
   $("cooked-button").replaceChildren(cookedContent(recipe.cooked_count));
   $("cooked-button").setAttribute("aria-pressed", String(cookedPressed));
