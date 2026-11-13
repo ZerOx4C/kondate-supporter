@@ -5,7 +5,7 @@
 // 端末の今日の日付の見出しは強調する
 // 期間選択UIは common.js の部品で、集計と共用する
 // 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・編集ボタンを出さない)と個別編集(それらを出す)と一括交換(閲覧と同じ見せ方で、候補と毎日を出さず、朝・昼・夜の帯の中身をまるごと別の帯と入れ替える)を行き来する
-// 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモの文と人数は、編集ボタンのポップアップから書き換えられる
+// 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモの文と、レシピの人数・材料は、編集ボタンのポップアップから書き換えられる
 
 const MEALS_KEY = "kondate.plans.meals";
 const MEALS = [["breakfast", "朝"], ["lunch", "昼"], ["dinner", "夜"]];
@@ -297,6 +297,7 @@ function createRecipePanel(recipe, plan) {
   const li = createPanelBase(plan.id, recipe.name, link);
   li.dataset.recipeId = recipe.id;
   li.dataset.servings = plan.servings ?? "";
+  li.dataset.ingredientChanges = JSON.stringify(plan.ingredient_changes);
   if (recipe.servings > 0) renderServings(li);
   return li;
 }
@@ -551,6 +552,214 @@ function setupServingsDialog() {
   });
 }
 
+// 材料変更のダイアログでレシピの材料の量を出す文字列。詳細(?plan_id=)の閲覧表示と同じ規則にする
+// (直すときは recipe.js の planScale・scaleQuantity・renderViewIngredients も直す)。
+// 献立の人数がレシピと違い、レシピの人数が1以上のときだけ「献立の人数÷レシピの人数」倍にして小数第1位に丸める
+function planAmountText(format, quantity, recipeServings, planServings) {
+  const changed = planServings !== null && recipeServings > 0 && planServings !== recipeServings;
+  const scaled = quantity !== null && changed ? quantity * planServings / recipeServings : quantity;
+  return formatAmount(format, quantityText(scaled, changed));
+}
+
+function ingredientChangesOf(li) {
+  return JSON.parse(li.dataset.ingredientChanges);
+}
+
+// 献立だけの材料を変えるダイアログ。レシピの材料は書き換えられない行で並べ、削除ボタンで削除状態を切り替える。
+// 足す材料は別のパネルに入力欄の行で並べる。保存の結果を待ってから閉じ、失敗したら理由を出して入力を残す。
+// 外側のタップでは閉じず、キャンセルとEscは確認なしで破棄する。送信中は閉じない。変わっていない保存は送らずに閉じる
+let openIngredientsDialog = () => {};
+
+function setupIngredientsDialog() {
+  const dialog = $("ingredients-dialog");
+  const recipeList = $("ingredients-recipe");
+  const addedList = $("ingredients-added");
+  const addButton = $("ingredients-add");
+  const save = $("ingredients-save");
+  const cancel = $("ingredients-cancel");
+  const error = $("ingredients-error");
+  let target = null;
+  let initial = "";
+
+  const setDisabled = (disabled) => {
+    for (const el of dialog.querySelectorAll("input, button")) el.disabled = disabled;
+  };
+  const removedPairs = () => Array.from(recipeList.children)
+    .filter((li) => li.querySelector(".ingredient-remove").getAttribute("aria-pressed") === "true")
+    .map((li) => ({ name: li.dataset.name, occurrence: Number(li.dataset.occurrence) }));
+  // 画面の順の追加分。どれも空の行も含める(サーバーの「材料N行目」を画面の行と合わせるため)
+  const addedRows = () => Array.from(addedList.children, (li) => ({
+    name: li.querySelector(".ingredient-name").value,
+    amount: li.querySelector(".ingredient-amount").value,
+    reference_amount: li.querySelector(".ingredient-reference").value,
+  }));
+  const isEmptyRow = (r) => r.name.trim() === "" && r.amount.trim() === "" && r.reference_amount.trim() === "";
+  const snapshot = () => JSON.stringify([
+    removedPairs().map((r) => r.name + "\u0000" + r.occurrence),
+    addedRows().filter((r) => !isEmptyRow(r)).map((r) => [r.name.trim(), r.amount.trim(), r.reference_amount.trim()]),
+  ]);
+
+  const close = () => {
+    if (saving) return;
+    dialog.close();
+    const edit = target && target.isConnected && target.querySelector(".plan-edit");
+    if (edit) edit.focus();
+  };
+
+  const createRecipeRow = (i, occurrence, removed, recipe, planServings) => {
+    const li = document.createElement("li");
+    li.className = "ingredient-row";
+    li.dataset.name = i.name;
+    li.dataset.occurrence = String(occurrence);
+    const name = document.createElement("span");
+    name.className = "ingredient-name";
+    name.textContent = i.name;
+    const amount = document.createElement("span");
+    amount.className = "ingredient-amount";
+    amount.textContent = planAmountText(i.format, i.quantity, recipe.servings, planServings);
+    const reference = document.createElement("span");
+    reference.className = "ingredient-reference";
+    reference.textContent = i.reference_format === "" ? "" : planAmountText(i.reference_format, i.reference_quantity, recipe.servings, planServings);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-only ingredient-remove";
+    button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+    button.title = "「" + i.name + "」を削除";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-pressed", String(removed));
+    button.addEventListener("click", () => {
+      button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+    });
+    li.append(name, amount, reference, button);
+    return li;
+  };
+
+  const updateAddedLabels = () => {
+    Array.from(addedList.children).forEach((li, index) => {
+      const name = li.querySelector(".ingredient-name").value.trim();
+      const button = li.querySelector(".ingredient-remove");
+      button.title = name === "" ? (index + 1) + "行目の材料を外す" : "「" + name + "」を外す";
+      button.setAttribute("aria-label", button.title);
+    });
+  };
+
+  const addAddedRow = (name = "", amount = "", reference = "") => {
+    const li = document.createElement("li");
+    li.className = "ingredient-row";
+    const field = (cls, placeholder, label, value) => {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = cls;
+      input.placeholder = placeholder;
+      input.setAttribute("aria-label", label);
+      input.autocomplete = "off";
+      input.enterKeyHint = "next";
+      input.value = value;
+      input.addEventListener("keydown", onEnter);
+      return input;
+    };
+    const nameInput = field("ingredient-name", "材料", "材料の名前", name);
+    nameInput.setAttribute("list", "ingredient-name-options");
+    nameInput.addEventListener("input", updateAddedLabels);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-only ingredient-remove";
+    button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+    button.addEventListener("click", () => {
+      const index = Array.from(addedList.children).indexOf(li);
+      li.remove();
+      updateAddedLabels();
+      const next = addedList.children[Math.min(index, addedList.children.length - 1)];
+      (next ? next.querySelector(".ingredient-remove") : addButton).focus();
+    });
+    li.append(nameInput, field("ingredient-amount", "量", "量", amount), field("ingredient-reference", "参考量", "参考量", reference), button);
+    addedList.append(li);
+    updateAddedLabels();
+    return li;
+  };
+
+  // 日本語入力の変換を確定するEnterでは移らない。名前→量→参考量→次の行の名前へ移り、最後の行なら行を足す
+  function onEnter(e) {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault(); // フォームの送信を止める
+    const li = e.target.closest("li");
+    if (e.target.classList.contains("ingredient-name")) {
+      li.querySelector(".ingredient-amount").focus();
+    } else if (e.target.classList.contains("ingredient-amount")) {
+      li.querySelector(".ingredient-reference").focus();
+    } else if (li.nextElementSibling) {
+      li.nextElementSibling.querySelector(".ingredient-name").focus();
+    } else {
+      addAddedRow().querySelector(".ingredient-name").focus();
+    }
+  }
+
+  openIngredientsDialog = (li) => {
+    target = li;
+    const recipe = recipesById.get(Number(li.dataset.recipeId));
+    const changes = ingredientChangesOf(li);
+    const planServings = planServingsOf(li);
+    error.textContent = "";
+    setDisabled(false);
+    const seen = new Map();
+    recipeList.replaceChildren(...recipe.ingredients.map((i) => {
+      const occurrence = seen.get(i.name) ?? 0;
+      seen.set(i.name, occurrence + 1);
+      const removed = changes.removed.some((r) => r.name === i.name && r.occurrence === occurrence);
+      return createRecipeRow(i, occurrence, removed, recipe, planServings);
+    }));
+    addedList.replaceChildren();
+    for (const i of changes.added) {
+      addAddedRow(i.name, formatAmount(i.format, i.quantity), formatAmount(i.reference_format, i.reference_quantity));
+    }
+    initial = snapshot();
+    dialog.showModal();
+    cancel.focus();
+    // 候補は入力の補助なので、取れなくても手で打てばよく、失敗は無視する
+    api("GET", "/api/ingredient-names").then((names) => {
+      $("ingredient-name-options").replaceChildren(...names.map((name) => {
+        const option = document.createElement("option");
+        option.value = name;
+        return option;
+      }));
+    }, () => {});
+  };
+
+  addButton.addEventListener("click", () => addAddedRow().querySelector(".ingredient-name").focus());
+  cancel.addEventListener("click", close);
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    close();
+  });
+
+  $("ingredients-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    if (snapshot() === initial) {
+      close();
+      return;
+    }
+    saving = true;
+    error.textContent = "";
+    setDisabled(true);
+    try {
+      const res = await api("PUT", "/api/plans/" + target.dataset.planId + "/ingredient-changes", {
+        removed: removedPairs(),
+        added: addedRows(),
+      });
+      target.dataset.ingredientChanges = JSON.stringify(res.ingredient_changes);
+      saving = false;
+      close();
+    } catch (err) {
+      error.textContent = "材料を保存できませんでした: " + err.message;
+      setDisabled(false);
+      save.focus();
+    } finally {
+      saving = false;
+    }
+  });
+}
+
 // 編集ボタンのポップアップ。見出しは無く、読み上げ名は開くたびに「「名前」を編集」にする。開いたときは何も起きない「キャンセル」にフォーカスを置く。
 // 項目を押すと、まずポップアップを閉じる。開いている間に読み直されてパネルが消えていたり、保存中だったりしたら何もしない
 let openPlanEditDialog = () => {};
@@ -559,6 +768,7 @@ function setupPlanEditDialog() {
   const dialog = $("plan-edit-dialog");
   const del = $("plan-edit-delete");
   const servings = $("plan-edit-servings");
+  const ingredients = $("plan-edit-ingredients");
   const memo = $("plan-edit-memo");
   const cancel = $("plan-edit-cancel");
   let target = null;
@@ -586,6 +796,7 @@ function setupPlanEditDialog() {
     const name = isMemo ? li.dataset.memo : recipesById.get(Number(li.dataset.recipeId)).name;
     dialog.setAttribute("aria-label", "「" + name + "」を編集");
     servings.hidden = isMemo || recipeServingsOf(li) <= 0;
+    ingredients.hidden = isMemo;
     memo.hidden = !isMemo;
     dialog.showModal();
     cancel.focus();
@@ -601,6 +812,10 @@ function setupPlanEditDialog() {
   servings.addEventListener("click", () => {
     const li = take();
     if (li) openServingsDialog(li);
+  });
+  ingredients.addEventListener("click", () => {
+    const li = take();
+    if (li) openIngredientsDialog(li);
   });
   memo.addEventListener("click", () => {
     const li = take();
@@ -915,6 +1130,7 @@ setupModeToggle();
 applyMode();
 setupMemoDialog();
 setupServingsDialog();
+setupIngredientsDialog();
 setupPlanEditDialog();
 $("daily-toggle").addEventListener("click", () => toggleArea($("daily-toggle")));
 loadShownMeals();
