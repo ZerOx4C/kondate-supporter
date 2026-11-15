@@ -35,6 +35,8 @@ func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHan
 	mux.HandleFunc("PUT /api/ingredient-settings/hidden", settings.UpdateHidden)
 	mux.HandleFunc("GET /api/prep-todos", prepTodos.List)
 	mux.HandleFunc("PUT /api/prep-todos", prepTodos.Replace)
+	mux.HandleFunc("POST /api/prep-todos/{id}/check", prepTodos.Check)
+	mux.HandleFunc("DELETE /api/prep-todos/{id}/check", prepTodos.Uncheck)
 	mux.HandleFunc("GET /api/plans", plans.List)
 	mux.HandleFunc("GET /api/plans/{id}", plans.Get)
 	mux.HandleFunc("POST /api/plans", plans.Create)

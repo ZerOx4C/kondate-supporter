@@ -52,3 +52,31 @@ func (h *PrepTodoHandler) Replace(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, todos)
 }
+
+// Check は前日準備の1件にチェックを付け、更新後の1件を返す。
+func (h *PrepTodoHandler) Check(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	todo, err := h.svc.Check(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, todo)
+}
+
+// Uncheck は前日準備の1件のチェックを外し、更新後の1件を返す。
+func (h *PrepTodoHandler) Uncheck(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	todo, err := h.svc.Uncheck(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, todo)
+}

@@ -4,6 +4,8 @@ package model
 type PrepTodo struct {
 	ID   int64  `json:"id"`
 	Text string `json:"text"`
+	// LastCheckedAt は最後にチェックした時刻(RFC3339のUTC)。一度も付けていなければnil。
+	LastCheckedAt *string `json:"last_checked_at"`
 }
 
 // PrepTodoInput は前日準備を置き換えるときの1件分。IDがnilなら新しく作る行。

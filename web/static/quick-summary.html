@@ -40,12 +40,17 @@
   /* 献立の今日の見出し(plans.html の #day-areas .plan-area-toggle[aria-current="date"])と同じ色 */
   .quick-today { background: #eef8df; }
   .quick-empty { margin: 0; padding: 1rem; text-align: center; color: #999; }
-  /* 前日準備。行は印を付けず、薄い横線で区切る */
+  /* 前日準備。行はチェックのトグルにし、薄い横線で区切る */
   .prep-heading { display: flex; align-items: center; margin: 0 0 0.25rem; }
   .prep-heading h3 { margin: 0; font-size: 1rem; }
   #prep-edit { margin-left: auto; }
   .prep-list { list-style: none; margin: 0 0 0.5rem; padding: 0; }
-  .prep-list li { padding: 0.5rem; overflow-wrap: anywhere; }
+  .prep-check { display: flex; justify-content: flex-start; width: 100%; padding: 0.5rem; border: none; border-radius: 0; background: transparent; color: inherit; text-align: left; }
+  .prep-check .ti { flex: none; font-size: 1.5rem; }
+  .prep-check-text { min-width: 0; overflow-wrap: anywhere; }
+  .prep-check[aria-checked="true"] { color: #999; }
+  .prep-check[aria-checked="true"] .prep-check-text { text-decoration: line-through; }
+  .prep-check[aria-disabled="true"] { cursor: default; }
   .prep-list li + li { border-top: 1px solid #ddd; }
   .prep-empty { margin: 0 0 0.5rem; padding: 0.5rem; color: #999; }
   #prep-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }

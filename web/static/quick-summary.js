@@ -1,5 +1,6 @@
 "use strict";
 // クイックサマリ。毎日・今日・明日の献立を見るだけで並べる画面(置く・動かす・外す・編集の操作は無い)。
+// 前日準備は項目ごとにチェックを付けられる。付いて見えるのは、最後にチェックした時刻が今日(朝4時区切り)のものだけ。
 // 今日は朝4時区切り(端末の時刻から4時間引いた日付)。開いたときと、戻るでキャッシュから復元されたときに決め直して読み直す。
 // パネルの見せ方は plans.js の閲覧と同じ(plans.js のパネルは編集の状態と結び付いているので写している。直すときは両方を直す)
 
@@ -158,11 +159,82 @@ let prepTodos = [];
 let prepLoadSeq = 0;
 let prepLoading = true;
 let prepSaving = false;
+let prepToday = null; // チェックの判定に使う今日。今日と明日を決めたときの値
+const prepChecking = new Set(); // チェックを送信中の前日準備のid
+
+// 最後のチェックが今日のものか(時刻を端末の時刻に直し、朝4時区切りの日付で比べる)
+function isCheckedToday(todo) {
+  if (todo.last_checked_at === null || prepToday === null) return false;
+  return toIsoDate(summaryToday(new Date(todo.last_checked_at))) === toIsoDate(prepToday);
+}
+
+function updatePrepCheck(button, todo) {
+  const checked = isCheckedToday(todo);
+  button.setAttribute("aria-checked", String(checked));
+  button.querySelector(".ti").className = "ti " + (checked ? "ti-square-check" : "ti-square");
+  if (prepChecking.has(todo.id)) button.setAttribute("aria-disabled", "true");
+  else button.removeAttribute("aria-disabled");
+}
+
+function createPrepCheck(todo) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "prep-check";
+  button.setAttribute("role", "checkbox");
+  button.dataset.id = todo.id;
+  const icon = document.createElement("i");
+  icon.className = "ti";
+  icon.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.className = "prep-check-text";
+  text.textContent = todo.text;
+  button.append(icon, text);
+  updatePrepCheck(button, todo);
+  return button;
+}
+
+function prepCheckButton(id) {
+  return $("prep-list").querySelector('.prep-check[data-id="' + id + '"]');
+}
+
+async function togglePrepCheck(id) {
+  if (prepChecking.has(id)) return;
+  $("prep-error").textContent = "";
+  // 開いたまま朝4時をまたいでいたら、送らずに今日と明日を決め直す
+  if (toIsoDate(summaryToday(new Date())) !== toIsoDate(prepToday)) {
+    loadQuickSummary();
+    return;
+  }
+  const index = prepTodos.findIndex((t) => t.id === id);
+  if (index < 0) return;
+  const before = prepTodos[index].last_checked_at;
+  const checked = isCheckedToday(prepTodos[index]);
+  // すぐ見た目を変える。外したときの本当の時刻は応答で直す(どちらも今日ではないので見た目は同じ)
+  prepTodos[index] = { ...prepTodos[index], last_checked_at: checked ? null : new Date().toISOString() };
+  prepChecking.add(id);
+  updatePrepCheck(prepCheckButton(id), prepTodos[index]);
+  try {
+    const todo = await api(checked ? "DELETE" : "POST", "/api/prep-todos/" + id + "/check");
+    const i = prepTodos.findIndex((t) => t.id === id);
+    if (i >= 0) prepTodos[i] = todo;
+  } catch (err) {
+    const i = prepTodos.findIndex((t) => t.id === id);
+    if (i >= 0) {
+      prepTodos[i] = { ...prepTodos[i], last_checked_at: before };
+      $("prep-error").textContent = "チェックを保存できませんでした: " + err.message;
+    }
+  } finally {
+    prepChecking.delete(id);
+    const i = prepTodos.findIndex((t) => t.id === id);
+    const button = prepCheckButton(id);
+    if (i >= 0 && button) updatePrepCheck(button, prepTodos[i]);
+  }
+}
 
 function renderPrepTodos() {
   $("prep-list").replaceChildren(...prepTodos.map((t) => {
     const li = document.createElement("li");
-    li.textContent = t.text;
+    li.append(createPrepCheck(t));
     return li;
   }));
   $("prep-list").hidden = prepTodos.length === 0;
@@ -438,9 +510,10 @@ function setupPrepDialog() {
 }
 
 async function loadQuickSummary() {
+  const today = summaryToday(new Date());
+  prepToday = today;
   loadPrepTodos();
   const seq = ++loadSeq;
-  const today = summaryToday(new Date());
   const tomorrow = addDays(today, 1);
   const [recipesRes, plansRes] = await Promise.allSettled([
     api("GET", "/api/recipes"),
@@ -478,6 +551,10 @@ async function loadQuickSummary() {
 setupPageNav($("page-nav"));
 setupMainMenu($("menu-button"), $("main-menu"));
 setupPrepDialog();
+$("prep-list").addEventListener("click", (e) => {
+  const button = e.target.closest(".prep-check");
+  if (button) togglePrepCheck(Number(button.dataset.id));
+});
 loadQuickSummary();
 // 戻るでキャッシュから復元されたとき、今日と明日を決め直して読み直す
 window.addEventListener("pageshow", (e) => {
