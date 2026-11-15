@@ -151,7 +151,294 @@ function renderDay(dayEl, plans) {
   dayEl.replaceChildren(empty);
 }
 
+// ---- 前日準備 ----
+// 前日準備は献立とは別に読む(片方の失敗でもう片方まで見えなくならないように)
+
+let prepTodos = [];
+let prepLoadSeq = 0;
+let prepLoading = true;
+let prepSaving = false;
+
+function renderPrepTodos() {
+  $("prep-list").replaceChildren(...prepTodos.map((t) => {
+    const li = document.createElement("li");
+    li.textContent = t.text;
+    return li;
+  }));
+  $("prep-list").hidden = prepTodos.length === 0;
+  $("prep-empty").hidden = prepTodos.length > 0;
+}
+
+async function loadPrepTodos() {
+  const seq = ++prepLoadSeq;
+  prepLoading = true;
+  $("prep-edit").disabled = true;
+  try {
+    const todos = await api("GET", "/api/prep-todos");
+    if (seq !== prepLoadSeq) return;
+    prepTodos = todos;
+    $("prep-error").textContent = "";
+    renderPrepTodos();
+    prepLoading = false;
+    $("prep-edit").disabled = false;
+  } catch (err) {
+    if (seq !== prepLoadSeq) return;
+    $("prep-list").hidden = true;
+    $("prep-empty").hidden = true;
+    $("prep-error").textContent = "前日準備を読み込めませんでした: " + err.message;
+  }
+}
+
+function setupPrepDialog() {
+  const dialog = $("prep-dialog");
+  const list = $("prep-rows");
+  const addButton = $("prep-add");
+  const cancel = $("prep-cancel");
+  const error = $("prep-dialog-error");
+  let initial = "";
+
+  const setDisabled = (disabled) => {
+    for (const el of dialog.querySelectorAll("input, button")) el.disabled = disabled;
+  };
+  // 保存で捨てられる空の行は、未保存の変更の判定から除く
+  const snapshot = () => JSON.stringify(Array.from(list.children)
+    .map((li) => [li.dataset.id ?? null, li.querySelector(".prep-text").value.trim()])
+    .filter(([, text]) => text !== ""));
+
+  const close = () => {
+    if (prepSaving) return;
+    dialog.close();
+    $("prep-edit").focus();
+  };
+
+  // 外すボタンと掴む部分の名前は、文のある行は「「文」を外す/動かす」、文の無い行は区別のため「N行目を外す/動かす」にする
+  const updateLabels = () => {
+    Array.from(list.children).forEach((li, index) => {
+      const text = li.querySelector(".prep-text").value.trim();
+      for (const [selector, verb] of [[".ingredient-remove", "外す"], [".ingredient-handle", "動かす"]]) {
+        const label = text === "" ? (index + 1) + "行目を" + verb : "「" + text + "」を" + verb;
+        const button = li.querySelector(selector);
+        button.setAttribute("aria-label", label);
+        button.title = label;
+      }
+    });
+  };
+
+  const createRow = (id, text) => {
+    const li = document.createElement("li");
+    li.className = "ingredient-row";
+    if (id !== null) li.dataset.id = String(id);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "prep-text";
+    input.placeholder = "前日準備";
+    input.setAttribute("aria-label", "前日準備");
+    input.autocomplete = "off";
+    input.enterKeyHint = "next";
+    input.value = text;
+    input.addEventListener("input", updateLabels);
+    input.addEventListener("keydown", onEnter);
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "icon-only ingredient-handle";
+    handle.innerHTML = '<i class="ti ti-grip-vertical" aria-hidden="true"></i>';
+    handle.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+    handle.addEventListener("pointerdown", startDrag);
+    handle.addEventListener("keydown", onHandleKey);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon-only ingredient-remove";
+    remove.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+    remove.addEventListener("click", () => {
+      const index = Array.from(list.children).indexOf(li);
+      li.remove();
+      updateLabels();
+      // フォーカスを落とさず、詰めてきた同じ位置の行(末尾なら1つ前、無ければ「前日準備を追加」)へ移す
+      const next = list.children[Math.min(index, list.children.length - 1)];
+      (next ? next.querySelector(".ingredient-remove") : addButton).focus();
+    });
+    li.append(handle, input, remove);
+    return li;
+  };
+
+  const addRow = () => {
+    const li = createRow(null, "");
+    list.append(li);
+    updateLabels();
+    return li;
+  };
+
+  // 日本語入力の変換を確定するEnterでは移らない。次の行へ移り、最後の行なら行を足す
+  function onEnter(e) {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault(); // フォームの送信を止める
+    const next = e.target.closest("li").nextElementSibling || addRow();
+    next.querySelector(".prep-text").focus();
+  }
+
+  // 掴む部分のドラッグ(recipe.js の材料欄のドラッグを写している。直すときは見比べる)。
+  // ダイアログを開いている間はページのスクロールを止めているので、位置の計算と自動スクロールはダイアログのスクロールで行う
+  let drag = null;
+
+  function startDrag(e) {
+    if (prepSaving || drag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const rows = Array.from(list.children);
+    const row = handle.closest("li");
+    const rects = rows.map((li) => {
+      const rect = li.getBoundingClientRect();
+      return { top: rect.top + dialog.scrollTop, height: rect.height };
+    });
+    const index = rows.indexOf(row);
+    handle.focus();
+    handle.setPointerCapture(e.pointerId);
+    drag = {
+      handle, rows, row, index, rects, target: index,
+      pointerId: e.pointerId,
+      shift: rects[index].height + (parseFloat(getComputedStyle(list).rowGap) || 0),
+      startY: e.clientY + dialog.scrollTop,
+      clientY: e.clientY,
+      frame: 0,
+    };
+    list.classList.add("sorting");
+    row.classList.add("dragging");
+    handle.addEventListener("pointermove", onDragMove);
+    handle.addEventListener("pointerup", onDragUp);
+    handle.addEventListener("pointercancel", onDragCancel);
+    handle.addEventListener("lostpointercapture", onDragCancel);
+    dialog.addEventListener("scroll", updateDrag);
+    drag.frame = requestAnimationFrame(autoScrollDrag);
+  }
+
+  function onDragMove(e) {
+    if (e.pointerId !== drag.pointerId) return;
+    drag.clientY = e.clientY;
+    updateDrag();
+  }
+
+  function onDragUp(e) {
+    if (e.pointerId === drag.pointerId) endDrag(true);
+  }
+
+  function onDragCancel(e) {
+    if (e.pointerId === drag.pointerId) endDrag(false);
+  }
+
+  function updateDrag() {
+    const d = drag;
+    const offset = d.clientY + dialog.scrollTop - d.startY;
+    const center = d.rects[d.index].top + d.rects[d.index].height / 2 + offset;
+    let target = 0;
+    d.rows.forEach((li, j) => {
+      if (j !== d.index && d.rects[j].top + d.rects[j].height / 2 < center) target++;
+    });
+    d.target = target;
+    d.rows.forEach((li, j) => {
+      if (j === d.index) {
+        li.style.transform = "translateY(" + offset + "px)";
+      } else if (j < d.index && j >= target) {
+        li.style.transform = "translateY(" + d.shift + "px)";
+      } else if (j > d.index && j <= target) {
+        li.style.transform = "translateY(" + -d.shift + "px)";
+      } else {
+        li.style.transform = "";
+      }
+    });
+  }
+
+  function autoScrollDrag() {
+    const speed = autoScrollSpeed(drag.clientY);
+    if (speed !== 0) dialog.scrollBy(0, speed); // scrollイベントがupdateDragを呼ぶ
+    drag.frame = requestAnimationFrame(autoScrollDrag);
+  }
+
+  // 動きのアニメーションを止めてからtransformを外す(順が逆だと、外す瞬間に行が元の位置へ戻って見える)
+  function endDrag(commit) {
+    const d = drag;
+    cancelAnimationFrame(d.frame);
+    dialog.removeEventListener("scroll", updateDrag);
+    d.handle.removeEventListener("pointermove", onDragMove);
+    d.handle.removeEventListener("pointerup", onDragUp);
+    d.handle.removeEventListener("pointercancel", onDragCancel);
+    d.handle.removeEventListener("lostpointercapture", onDragCancel);
+    if (d.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
+    list.classList.remove("sorting");
+    for (const li of d.rows) li.style.transform = "";
+    d.row.classList.remove("dragging");
+    if (commit && d.target !== d.index) {
+      const others = d.rows.filter((li) => li !== d.row);
+      list.insertBefore(d.row, others[d.target] || null);
+      updateLabels();
+    }
+    drag = null;
+    d.handle.focus();
+  }
+
+  function onHandleKey(e) {
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || prepSaving || drag) return;
+    e.preventDefault(); // ダイアログのスクロールを止める
+    const row = e.currentTarget.closest("li");
+    if (e.key === "ArrowUp") {
+      if (row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+      else return;
+    } else {
+      if (row.nextElementSibling) list.insertBefore(row, row.nextElementSibling.nextElementSibling);
+      else return;
+    }
+    updateLabels();
+    e.currentTarget.focus(); // DOMの中で動かすとフォーカスが外れるブラウザがある
+  }
+
+  $("prep-edit").addEventListener("click", () => {
+    if (prepLoading || prepSaving) return;
+    error.textContent = "";
+    setDisabled(false);
+    const rows = prepTodos.map((t) => createRow(t.id, t.text));
+    if (rows.length === 0) rows.push(createRow(null, ""));
+    list.replaceChildren(...rows);
+    updateLabels();
+    initial = snapshot();
+    dialog.showModal();
+    cancel.focus();
+  });
+  addButton.addEventListener("click", () => addRow().querySelector(".prep-text").focus());
+  cancel.addEventListener("click", close);
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    close();
+  });
+
+  $("prep-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (prepSaving) return;
+    if (snapshot() === initial) {
+      close();
+      return;
+    }
+    prepSaving = true;
+    error.textContent = "";
+    setDisabled(true);
+    try {
+      const body = Array.from(list.children, (li) => ({
+        id: li.dataset.id === undefined ? null : Number(li.dataset.id),
+        text: li.querySelector(".prep-text").value,
+      }));
+      prepTodos = await api("PUT", "/api/prep-todos", body);
+      renderPrepTodos();
+      prepSaving = false;
+      close();
+    } catch (err) {
+      error.textContent = "前日準備を保存できませんでした: " + err.message;
+      prepSaving = false;
+      setDisabled(false);
+      $("prep-save").focus();
+    }
+  });
+}
+
 async function loadQuickSummary() {
+  loadPrepTodos();
   const seq = ++loadSeq;
   const today = summaryToday(new Date());
   const tomorrow = addDays(today, 1);
@@ -163,11 +450,15 @@ async function loadQuickSummary() {
 
   if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
-    for (const id of ["daily-area", "today-area", "tomorrow-area"]) $(id).hidden = true;
+    // 前日準備は献立とは別のデータで日付によらないので、明日の見出しと前日準備だけは出す
+    for (const id of ["daily-area", "today-area", "tomorrow-day"]) $(id).hidden = true;
+    $("tomorrow-title").textContent = "明日 " + formatDay(tomorrow);
+    $("tomorrow-area").hidden = false;
     $("quick-error").textContent = "献立を読み込めませんでした: " + reason.message;
     return;
   }
   $("quick-error").textContent = "";
+  $("tomorrow-day").hidden = false;
   recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
   const plans = plansRes.value;
 
@@ -186,6 +477,7 @@ async function loadQuickSummary() {
 
 setupPageNav($("page-nav"));
 setupMainMenu($("menu-button"), $("main-menu"));
+setupPrepDialog();
 loadQuickSummary();
 // 戻るでキャッシュから復元されたとき、今日と明日を決め直して読み直す
 window.addEventListener("pageshow", (e) => {

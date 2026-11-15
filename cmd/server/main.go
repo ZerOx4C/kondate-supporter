@@ -54,7 +54,11 @@ func main() {
 	settingSvc := service.NewIngredientSettingService(settingRepo)
 	settingHandler := handler.NewIngredientSettingHandler(settingSvc)
 
-	router := handler.NewRouter(staticFS, staticETags, recipeHandler, planHandler, settingHandler, cfg.DevMode)
+	prepTodoRepo := repository.NewPrepTodoRepository(conn)
+	prepTodoSvc := service.NewPrepTodoService(prepTodoRepo)
+	prepTodoHandler := handler.NewPrepTodoHandler(prepTodoSvc)
+
+	router := handler.NewRouter(staticFS, staticETags, recipeHandler, planHandler, settingHandler, prepTodoHandler, cfg.DevMode)
 
 	log.Printf("listening on %s (db: %s, dev mode: %v)", cfg.Addr, cfg.DBPath, cfg.DevMode)
 	if err := http.ListenAndServe(cfg.Addr, router); err != nil {

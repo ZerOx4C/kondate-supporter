@@ -40,6 +40,17 @@
   /* 献立の今日の見出し(plans.html の #day-areas .plan-area-toggle[aria-current="date"])と同じ色 */
   .quick-today { background: #eef8df; }
   .quick-empty { margin: 0; padding: 1rem; text-align: center; color: #999; }
+  /* 前日準備。行は印を付けず、薄い横線で区切る */
+  .prep-heading { display: flex; align-items: center; margin: 0 0 0.25rem; }
+  .prep-heading h3 { margin: 0; font-size: 1rem; }
+  #prep-edit { margin-left: auto; }
+  .prep-list { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+  .prep-list li { padding: 0.5rem; overflow-wrap: anywhere; }
+  .prep-list li + li { border-top: 1px solid #ddd; }
+  .prep-empty { margin: 0 0 0.5rem; padding: 0.5rem; color: #999; }
+  #prep-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
+  #prep-add { margin-bottom: 1rem; }
+  .prep-text { flex: 1; min-width: 0; }
 </style>
 </head>
 <body>
@@ -73,9 +84,31 @@
 
   <section id="tomorrow-area" aria-labelledby="tomorrow-title" hidden>
     <h2 class="quick-heading" id="tomorrow-title"></h2>
+    <div class="prep-area">
+      <div class="prep-heading">
+        <h3 id="prep-title">前日準備</h3>
+        <button type="button" id="prep-edit" class="icon-only" aria-label="前日準備を編集" title="前日準備を編集" disabled><i class="ti ti-pencil" aria-hidden="true"></i></button>
+      </div>
+      <p class="error" id="prep-error"></p>
+      <ul id="prep-list" class="prep-list" aria-labelledby="prep-title" hidden></ul>
+      <p id="prep-empty" class="prep-empty" hidden>前日準備はありません</p>
+    </div>
     <div class="plan-day" id="tomorrow-day"></div>
   </section>
 </main>
+
+<dialog id="prep-dialog" aria-labelledby="prep-dialog-title">
+  <form id="prep-form" class="dialog-inner">
+    <h2 id="prep-dialog-title">前日準備</h2>
+    <p class="error" id="prep-dialog-error"></p>
+    <ul id="prep-rows" class="ingredient-rows" aria-label="前日準備"></ul>
+    <button type="button" id="prep-add" class="ingredient-add"><i class="ti ti-plus" aria-hidden="true"></i>前日準備を追加</button>
+    <div class="actions">
+      <button type="submit" id="prep-save" class="primary"><i class="ti ti-device-floppy" aria-hidden="true"></i>保存</button>
+      <button type="button" id="prep-cancel">キャンセル</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="common.js"></script>
 <script src="quick-summary.js"></script>

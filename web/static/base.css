@@ -74,7 +74,7 @@ dialog { width: 40rem; padding: 0; border: 1px solid #999; border-radius: 8px; b
 .dialog-inner { padding: 1rem; }
 .dialog-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
 .dialog-header h2 { margin: 0; font-size: 1.1rem; }
-/* 材料の行のパネル。レシピの編集フォームと献立の材料のダイアログで共用する */
+/* 材料の行のパネル。レシピの編集フォーム・献立の材料のダイアログ・クイックサマリの前日準備のダイアログで共用する */
 .ingredient-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ingredient-rows:not(:empty) { margin-bottom: 0.5rem; border: 1px solid #999; border-radius: 8px; }
 .ingredient-row { display: flex; }
@@ -86,5 +86,12 @@ dialog { width: 40rem; padding: 0; border: 1px solid #999; border-radius: 8px; b
 .ingredient-row .ingredient-name { flex: 1; min-width: 0; }
 .ingredient-row .ingredient-amount, .ingredient-row .ingredient-reference { flex: 0 0 4.5rem; min-width: 0; }
 .ingredient-row > span { display: flex; align-items: center; min-height: 44px; padding: 0.5rem; box-sizing: border-box; overflow-wrap: anywhere; }
+.ingredient-row:first-child .ingredient-handle { border-top-left-radius: 7px; }
+.ingredient-row:last-child .ingredient-handle { border-bottom-left-radius: 7px; }
+.ingredient-handle { cursor: grab; touch-action: none; }
+.ingredient-rows.sorting .ingredient-handle { cursor: grabbing; }
+.ingredient-rows.sorting .ingredient-row:not(.dragging) { transition: transform 0.15s; }
+.ingredient-row.dragging { position: relative; z-index: 1; background: #fff; border-radius: 8px; border-top-color: transparent; overflow: hidden; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+@media (prefers-reduced-motion: reduce) { .ingredient-rows.sorting .ingredient-row:not(.dragging) { transition: none; } }
 .ingredient-add { width: 100%; border-style: dashed; }
 [hidden] { display: none !important; }
