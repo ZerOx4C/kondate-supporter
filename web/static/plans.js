@@ -568,7 +568,7 @@ function ingredientChangesOf(li) {
 }
 
 // レシピの材料それぞれの、同じ名前の中で並び順の何番目か(0始まり。数の無い行も数える)。
-// 数え方は summary.js・recipe.js とそろえる(変えるときは3か所を直す)
+// 数え方は summary.js・recipe.js・quick-summary.js とそろえる(変えるときは4か所を直す)
 function occurrencesOf(ingredients) {
   const seen = new Map();
   return ingredients.map((i) => {

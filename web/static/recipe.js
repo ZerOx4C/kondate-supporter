@@ -18,7 +18,7 @@ let imageChange = null; // 編集中の画像の変更。null=変更なし / {bl
 const planId = new URLSearchParams(location.search).get("plan_id");
 let plan = null;
 
-// 一覧・献立・集計から来たときだけブラウザの戻るで戻る(一覧の絞り込み条件や集計の期間などをURLごと残すため)
+// 一覧・献立・集計・クイックサマリから来たときだけブラウザの戻るで戻る(一覧の絞り込み条件や集計の期間などをURLごと残すため)
 const cameFrom = (() => {
   try {
     const ref = new URL(document.referrer);
@@ -26,20 +26,21 @@ const cameFrom = (() => {
     if (ref.pathname === "/recipes.html") return "list";
     if (ref.pathname === "/plans.html") return "plans";
     if (ref.pathname === "/summary.html") return "summary";
+    if (ref.pathname === "/quick-summary.html") return "quick";
   } catch {}
   return null;
 })();
 
-// 戻り先。?plan_id= なら集計から来たときだけ集計、ほかは献立。?plan_id= が無ければ献立から来たときだけ献立、ほかは一覧
+// 戻り先。?plan_id= なら集計・クイックサマリから来たときはその画面、ほかは献立。?plan_id= が無ければ献立から来たときだけ献立、ほかは一覧
 const backTo = planId !== null
-  ? (cameFrom === "summary" ? "summary" : "plans")
+  ? (cameFrom === "summary" || cameFrom === "quick" ? cameFrom : "plans")
   : (cameFrom === "plans" ? "plans" : "list");
-const backHref = { list: "recipes.html", plans: "plans.html", summary: "summary.html" }[backTo];
+const backHref = { list: "recipes.html", plans: "plans.html", summary: "summary.html", quick: "quick-summary.html" }[backTo];
 // 戻り先の画面から来たときだけ、ブラウザの戻ると同じに動かす
 const backViaHistory = backTo === cameFrom;
 
 if (backTo !== "list") {
-  const label = backTo === "summary" ? "集計へ戻る" : "献立へ戻る";
+  const label = { plans: "献立へ戻る", summary: "集計へ戻る", quick: "クイックサマリへ戻る" }[backTo];
   const link = $("back-link");
   link.href = backHref;
   link.setAttribute("aria-label", label);
@@ -201,7 +202,7 @@ function renderViewTags(names) {
 }
 
 // 閲覧表示に出す材料の行。献立の行から開いたときは、削除状態の材料(removed)を元の位置に残し、追加した材料(added)を末尾に足す。
-// 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は summary.js の planIngredients・plans.js の材料のダイアログと同じ。変えるときは3か所を直す
+// 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は summary.js の planIngredients・plans.js の材料のダイアログと同じ。quick-summary.js の材料の変更の印も同じ。変えるときは4か所を直す
 function planIngredientRows(recipe) {
   if (plan === null) return recipe.ingredients.map((ingredient) => ({ ingredient, removed: false, added: false }));
   const changes = plan.ingredient_changes;

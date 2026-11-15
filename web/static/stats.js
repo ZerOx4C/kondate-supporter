@@ -1,11 +1,11 @@
 "use strict";
 
-// 一覧・献立・集計から来たときだけブラウザの戻るで戻る(絞り込み条件や期間、スクロール位置を残すため)
+// 一覧・献立・集計・クイックサマリから来たときだけブラウザの戻るで戻る(絞り込み条件や期間、スクロール位置を残すため)
 const cameFromMainPage = (() => {
   try {
     const ref = new URL(document.referrer);
     return ref.origin === location.origin
-      && ["/recipes.html", "/plans.html", "/summary.html"].includes(ref.pathname);
+      && ["/recipes.html", "/plans.html", "/summary.html", "/quick-summary.html"].includes(ref.pathname);
   } catch {
     return false;
   }
