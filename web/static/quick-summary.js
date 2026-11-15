@@ -1,6 +1,6 @@
 "use strict";
 // クイックサマリ。毎日・今日・明日の献立を見るだけで並べる画面(置く・動かす・外す・編集の操作は無い)。
-// 前日準備は項目ごとにチェックを付けられる。付いて見えるのは、最後にチェックした時刻が今日(朝4時区切り)のものだけ。
+// 前日準備は今日と明日の間の独立したエリアに出し、項目ごとにチェックを付けられる。付いて見えるのは、最後にチェックした時刻が今日(朝4時区切り)のものだけ。
 // 今日は朝4時区切り(端末の時刻から4時間引いた日付)。開いたときと、戻るでキャッシュから復元されたときに決め直して読み直す。
 // パネルの見せ方は plans.js の閲覧と同じ(plans.js のパネルは編集の状態と結び付いているので写している。直すときは両方を直す)
 
@@ -550,16 +550,14 @@ async function loadQuickSummary(refresh = false) {
       return;
     }
     quickLoaded = false;
-    // 前日準備は献立とは別のデータで日付によらないので、明日の見出しと前日準備だけは出す
-    for (const id of ["daily-area", "today-area", "tomorrow-day"]) $(id).hidden = true;
-    $("tomorrow-title").textContent = "明日 " + formatDay(tomorrow);
-    $("tomorrow-area").hidden = false;
+    // 前日準備は献立とは別のデータで日付によらないので、前日準備のエリアだけは出す
+    for (const id of ["daily-area", "today-area", "tomorrow-area"]) $(id).hidden = true;
+    $("prep-area").hidden = false;
     $("quick-error").textContent = "献立を読み込めませんでした: " + reason.message;
     return;
   }
   quickLoaded = true;
   $("quick-error").textContent = "";
-  $("tomorrow-day").hidden = false;
   recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
   const plans = plansRes.value;
 
@@ -573,6 +571,7 @@ async function loadQuickSummary(refresh = false) {
   renderDay($("today-day"), plans.filter((p) => p.date === toIsoDate(today)));
   renderDay($("tomorrow-day"), plans.filter((p) => p.date === toIsoDate(tomorrow)));
   $("today-area").hidden = false;
+  $("prep-area").hidden = false;
   $("tomorrow-area").hidden = false;
 }
 
