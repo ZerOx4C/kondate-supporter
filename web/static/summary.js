@@ -554,6 +554,7 @@ function createBreakdownItem(entry, amountText, warn) {
   const link = document.createElement("a");
   link.className = "breakdown-link";
   link.href = "recipe.html?plan_id=" + plan.id;
+  link.target = "_blank";
   link.title = recipe.name;
   if (recipe.image_url) {
     const img = document.createElement("img");
@@ -608,10 +609,6 @@ setupMainMenu($("menu-button"), $("main-menu"));
 const breakdownDialog = $("breakdown-dialog");
 $("breakdown-dialog-close").addEventListener("click", () => breakdownDialog.close());
 onOutsideTap(breakdownDialog, () => breakdownDialog.close());
-// 詳細へ移る前に閉じる(戻るで復元されたとき、古い内訳が開いたまま出ないようにする)
-breakdownDialog.addEventListener("click", (e) => {
-  if (e.target.closest("a")) breakdownDialog.close();
-});
 const adjustButton = $("adjust-button");
 function setAdjusting(on) {
   adjusting = on;

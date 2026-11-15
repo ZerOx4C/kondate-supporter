@@ -82,6 +82,7 @@ function createRecipePanel(recipe, plan) {
   const link = document.createElement("a");
   link.className = "plan-panel-link";
   link.href = "recipe.html?plan_id=" + plan.id;
+  link.target = "_blank";
   link.title = recipe.name;
   if (recipe.image_url) {
     const img = document.createElement("img");

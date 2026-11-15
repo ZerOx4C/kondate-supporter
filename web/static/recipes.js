@@ -133,6 +133,7 @@ function createAddPanel() {
   const link = document.createElement("a");
   link.className = "tile tile-add";
   link.href = "recipe.html";
+  link.target = "_blank";
   const visual = document.createElement("div");
   visual.className = "tile-visual";
   const icon = document.createElement("i");
@@ -157,6 +158,7 @@ function createTile(recipe, maxCooked) {
   const link = document.createElement("a");
   link.className = "tile";
   link.href = "recipe.html?id=" + recipe.id;
+  link.target = "_blank";
   link.title = recipe.name;
   const visual = document.createElement("div");
   visual.className = "tile-visual";

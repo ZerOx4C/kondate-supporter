@@ -36,10 +36,20 @@ const backTo = planId !== null
   ? (cameFrom === "summary" || cameFrom === "quick" ? cameFrom : "plans")
   : (cameFrom === "plans" ? "plans" : "list");
 const backHref = { list: "recipes.html", plans: "plans.html", summary: "summary.html", quick: "quick-summary.html" }[backTo];
-// 戻り先の画面から来たときだけ、ブラウザの戻ると同じに動かす
-const backViaHistory = backTo === cameFrom;
+// 新しいタブで開いた詳細か(一覧・献立・集計・クイックサマリから来て、タブの履歴が1件のとき)。
+// タブの最初の履歴に印を残し、タグの札で一覧へ移ってから戻ったときや再読み込みでも同じに扱う
+const openedInTab = cameFrom !== null && (history.length === 1 || history.state?.openedInTab === true);
+if (openedInTab) history.replaceState({ openedInTab: true }, "");
+// 戻り先の画面から来たときだけ、ブラウザの戻ると同じに動かす(新しいタブには戻る先が無いので使わない)
+const backViaHistory = !openedInTab && backTo === cameFrom;
 
-if (backTo !== "list") {
+if (openedInTab) {
+  const link = $("back-link");
+  link.href = backHref;
+  link.setAttribute("aria-label", "閉じる");
+  link.title = "閉じる";
+  link.querySelector("i").className = "ti ti-x";
+} else if (backTo !== "list") {
   const label = { plans: "献立へ戻る", summary: "集計へ戻る", quick: "クイックサマリへ戻る" }[backTo];
   const link = $("back-link");
   link.href = backHref;
@@ -49,6 +59,11 @@ if (backTo !== "list") {
 
 function leaveBack(replace) {
   leaving = true;
+  if (openedInTab) {
+    window.close();
+    if (window.closed) return;
+    // タブを閉じられないブラウザでは、今の戻り先へ移る
+  }
   if (backViaHistory) history.back();
   else if (replace) location.replace(backHref);
   else location.href = backHref;
@@ -786,7 +801,7 @@ async function save(event) {
     } else {
       saved = await api("POST", "/api/recipes", body);
       // 画像の保存で失敗しても、再読み込みで同じレシピを開けるようにする
-      history.replaceState(null, "", "recipe.html?id=" + saved.id);
+      history.replaceState(history.state, "", "recipe.html?id=" + saved.id);
     }
     let result = saved;
     if (imageChange === "remove") {
@@ -903,9 +918,9 @@ async function load() {
 $("back-link").addEventListener("click", (e) => {
   if (busy) {
     e.preventDefault();
-  } else if (backViaHistory) {
+  } else if (openedInTab || backViaHistory) {
     e.preventDefault();
-    history.back();
+    leaveBack(false);
   }
 });
 $("cooked-button").addEventListener("click", toggleCooked);
