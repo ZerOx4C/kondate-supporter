@@ -359,6 +359,11 @@ function setupPeriodPicker(group, onChange) {
   };
 }
 
+// 画面中央のダイアログ(ボタンの下に開く .menu 以外の <dialog>)を開いているか。base.css の背後のスクロール止めと同じ条件
+function centerDialogOpen() {
+  return document.querySelector("dialog[open]:not(.menu)") !== null;
+}
+
 // ダイアログ自身(外側)で pointerdown と click の両方が起きたときだけ外側タップとみなす
 function onOutsideTap(dialog, handler) {
   let downOnDialog = false;

@@ -445,12 +445,28 @@ $("search-clear").addEventListener("click", () => {
   searchInput.focus();
 });
 
-async function loadList() {
+let loadSeq = 0;
+let loading = false;
+let listLoaded = false; // 一度でも読み込めたか
+
+// refresh=true は画面を移っていない読み直し。読み込めていれば条件・入力欄をそのままにし、失敗しても前の表示を残す
+async function loadList(refresh = false) {
   const error = $("list-error");
-  error.textContent = "";
+  const keep = refresh && listLoaded;
+  if (!keep) error.textContent = "";
+  const seq = ++loadSeq;
+  loading = true;
+  let loaded;
   try {
-    [recipes, allValues.tag, allValues.ingredient] = await Promise.all([api("GET", "/api/recipes"), api("GET", "/api/tags"), api("GET", "/api/ingredient-names")]);
+    loaded = await Promise.all([api("GET", "/api/recipes"), api("GET", "/api/tags"), api("GET", "/api/ingredient-names")]);
   } catch (e) {
+    if (seq !== loadSeq) return;
+    loading = false;
+    if (keep) {
+      error.textContent = "一覧を読み込めませんでした: " + e.message;
+      return;
+    }
+    listLoaded = false;
     recipes = [];
     for (const kind of Object.keys(FILTERS)) {
       allValues[kind] = [];
@@ -465,6 +481,17 @@ async function loadList() {
     error.textContent = "一覧を読み込めませんでした: " + e.message;
     return;
   }
+  if (seq !== loadSeq) return;
+  loading = false;
+  error.textContent = "";
+  [recipes, allValues.tag, allValues.ingredient] = loaded;
+  if (keep) {
+    // 今の入力欄・探す対象・並び順のまま、消えたタグ・材料だけ選択から外す
+    for (const kind of Object.keys(FILTERS)) selectedValues[kind] = selectedValues[kind].filter((v) => allValues[kind].includes(v));
+    applyFilter();
+    return;
+  }
+  listLoaded = true;
   $("search-box").hidden = false;
   $("filter-bar").hidden = false;
   searchInput.value = readKeywordFromUrl();
@@ -481,6 +508,12 @@ async function loadList() {
 // ブラウザの戻るでキャッシュから復元されたときは、詳細ページでの変更を反映するため読み直す
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) loadList();
+});
+
+// タブやアプリから戻ったとき、別のタブでの「作った」・編集・削除を反映する。条件と並び順は今のまま
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || loading || candidateBusy.size > 0 || centerDialogOpen()) return;
+  loadList(true);
 });
 
 setupScrollTop($("scroll-top-button"));

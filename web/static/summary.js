@@ -216,8 +216,13 @@ function applyHidden(group, hidden) {
   updateWarning();
 }
 
-async function loadSummary() {
+let loading = false;
+let summaryLoaded = false; // 一度でも読み込めたか
+
+// refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
+async function loadSummary(refresh = false) {
   const seq = ++loadSeq;
+  loading = true;
   const { start, days } = periodPicker.period();
   periodDays = days;
   const from = toIsoDate(start);
@@ -228,6 +233,13 @@ async function loadSummary() {
     api("GET", "/api/ingredient-settings"),
   ]);
   if (seq !== loadSeq) return;
+  loading = false;
+  const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
+  if (failed && refresh && summaryLoaded) {
+    $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
+    return;
+  }
+  summaryLoaded = !failed;
   if (orderDrag) endOrderDrag(false);
 
   const table = $("summary-table");
@@ -239,7 +251,6 @@ async function loadSummary() {
   currentGroups = [];
   unsetEntries = [];
   updateWarning();
-  const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
   if (failed) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
     return;
@@ -627,4 +638,10 @@ window.addEventListener("pageshow", (e) => {
     periodPicker.reload();
     loadSummary();
   }
+});
+// タブやアプリから戻ったとき、献立・詳細での変更を反映する。期間と調整モードはそのまま
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (loading || orderDrag || savingOrder || currentGroups.some((g) => g.savingUnit || g.savingHidden) || centerDialogOpen()) return;
+  loadSummary(true);
 });

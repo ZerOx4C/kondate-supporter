@@ -242,22 +242,37 @@ function renderPrepTodos() {
   $("prep-empty").hidden = prepTodos.length > 0;
 }
 
-async function loadPrepTodos() {
+let prepFetching = false; // 前日準備を読み込み中か(失敗後も true のままの prepLoading とは別)
+let prepLoaded = false; // 一度でも読み込めたか
+
+// refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の一覧を残す
+async function loadPrepTodos(refresh = false) {
   const seq = ++prepLoadSeq;
+  const keep = refresh && prepLoaded;
   prepLoading = true;
+  prepFetching = true;
   $("prep-edit").disabled = true;
   try {
     const todos = await api("GET", "/api/prep-todos");
     if (seq !== prepLoadSeq) return;
+    prepFetching = false;
     prepTodos = todos;
+    prepLoaded = true;
     $("prep-error").textContent = "";
     renderPrepTodos();
     prepLoading = false;
     $("prep-edit").disabled = false;
   } catch (err) {
     if (seq !== prepLoadSeq) return;
-    $("prep-list").hidden = true;
-    $("prep-empty").hidden = true;
+    prepFetching = false;
+    if (keep) {
+      // 古い一覧のまま丸ごと置き換えて保存すると別のタブでの変更を消すので、編集は押せないまま。チェックの見た目だけ今日に合わせる
+      renderPrepTodos();
+    } else {
+      prepLoaded = false;
+      $("prep-list").hidden = true;
+      $("prep-empty").hidden = true;
+    }
     $("prep-error").textContent = "前日準備を読み込めませんでした: " + err.message;
   }
 }
@@ -510,20 +525,31 @@ function setupPrepDialog() {
   });
 }
 
-async function loadQuickSummary() {
+let loading = false;
+let quickLoaded = false; // 献立を一度でも読み込めたか
+
+// refresh=true は画面を移っていない読み直し。献立を読み込めていれば、失敗しても見出しと中身を前のまま残す
+async function loadQuickSummary(refresh = false) {
   const today = summaryToday(new Date());
   prepToday = today;
-  loadPrepTodos();
+  loadPrepTodos(refresh);
   const seq = ++loadSeq;
+  loading = true;
   const tomorrow = addDays(today, 1);
   const [recipesRes, plansRes] = await Promise.allSettled([
     api("GET", "/api/recipes"),
     api("GET", "/api/plans?from=" + toIsoDate(today) + "&to=" + toIsoDate(tomorrow)),
   ]);
   if (seq !== loadSeq) return;
+  loading = false;
 
   if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
+    if (refresh && quickLoaded) {
+      $("quick-error").textContent = "献立を読み込めませんでした: " + reason.message;
+      return;
+    }
+    quickLoaded = false;
     // 前日準備は献立とは別のデータで日付によらないので、明日の見出しと前日準備だけは出す
     for (const id of ["daily-area", "today-area", "tomorrow-day"]) $(id).hidden = true;
     $("tomorrow-title").textContent = "明日 " + formatDay(tomorrow);
@@ -531,6 +557,7 @@ async function loadQuickSummary() {
     $("quick-error").textContent = "献立を読み込めませんでした: " + reason.message;
     return;
   }
+  quickLoaded = true;
   $("quick-error").textContent = "";
   $("tomorrow-day").hidden = false;
   recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
@@ -560,4 +587,10 @@ loadQuickSummary();
 // 戻るでキャッシュから復元されたとき、今日と明日を決め直して読み直す
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) loadQuickSummary();
+});
+// タブやアプリから戻ったとき、今日と明日を決め直し、献立と前日準備を読み直す
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (loading || prepFetching || prepSaving || prepChecking.size > 0 || centerDialogOpen()) return;
+  loadQuickSummary(true);
 });

@@ -875,11 +875,17 @@ function setupPlanEditDialog() {
   onOutsideTap(dialog, closeOnly);
 }
 
-async function loadPlans() {
+let plansLoaded = false; // 一度でも読み込めたか
+
+// refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
+async function loadPlans(refresh = false) {
   const seq = ++loadSeq;
   loading = true;
-  $("candidates-error").textContent = "";
-  $("plans-error").textContent = "";
+  const keep = refresh && plansLoaded;
+  if (!keep) {
+    $("candidates-error").textContent = "";
+    $("plans-error").textContent = "";
+  }
   const { start, days } = periodPicker.period();
   const from = toIsoDate(start);
   const to = toIsoDate(addDays(start, days - 1));
@@ -889,6 +895,15 @@ async function loadPlans() {
   ]);
   if (seq !== loadSeq) return;
   loading = false;
+  const failed = plansRes.status === "rejected" || recipesRes.status === "rejected";
+  if (keep && failed) {
+    const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
+    $("plans-error").textContent = "献立を読み込めませんでした: " + reason.message;
+    return;
+  }
+  plansLoaded = !failed;
+  $("candidates-error").textContent = "";
+  $("plans-error").textContent = "";
 
   recipesById = recipesRes.status === "fulfilled" ? new Map(recipesRes.value.map((r) => [r.id, r])) : new Map();
 
@@ -1192,7 +1207,11 @@ window.addEventListener("pageshow", (e) => {
   }
   markToday();
 });
-// タブやアプリから戻って表示されたとき、開いたまま日付をまたいでいても今日の見出しを合わせ直す
+// タブやアプリから戻って表示されたとき、開いたまま日付をまたいでいても今日の見出しを合わせ直し、別のタブでの変更を反映する。
+// 期間・開閉・表示モード・時間帯はそのまま
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") markToday();
+  if (document.visibilityState !== "visible") return;
+  markToday();
+  if (loading || saving || planDrag || centerDialogOpen()) return;
+  loadPlans(true);
 });
