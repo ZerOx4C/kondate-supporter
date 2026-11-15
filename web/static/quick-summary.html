@@ -36,9 +36,7 @@
   .plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
 
   /* この画面だけの指定。見出しは押せず、献立の見出しのボタンと同じ高さ・文字の位置にそろえる */
-  .quick-heading { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; margin: 1.5rem 0 0.5rem; padding: 0 0.5rem; font-size: 1.1rem; border-radius: 8px; }
-  /* 献立の今日の見出し(plans.html の #day-areas .plan-area-toggle[aria-current="date"])と同じ色 */
-  .quick-today { background: #eef8df; }
+  .quick-heading { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; margin: 1.5rem 0 0.5rem; padding: 0 0.5rem; font-size: 1.1rem; }
   .quick-empty { margin: 0; padding: 1rem; text-align: center; color: #999; }
   /* 前日準備。行はチェックのトグルにし、薄い横線で区切る */
   .prep-heading { display: flex; align-items: center; margin: 0 0 0.25rem; }
@@ -83,7 +81,7 @@
   </section>
 
   <section id="today-area" aria-labelledby="today-title" hidden>
-    <h2 class="quick-heading quick-today" id="today-title"></h2>
+    <h2 class="quick-heading" id="today-title"></h2>
     <div class="plan-day" id="today-day"></div>
   </section>
 
