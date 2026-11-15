@@ -12,7 +12,7 @@ const cameFromMainPage = (() => {
 })();
 
 $("back-link").addEventListener("click", (e) => {
-  if (!cameFromMainPage) return; // 直接開いたときは href の献立へ移る
+  if (!cameFromMainPage) return; // 直接開いたときは href のクイックサマリへ移る
   e.preventDefault();
   history.back();
 });
