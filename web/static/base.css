@@ -43,12 +43,13 @@ textarea { resize: vertical; }
 .button-group button:last-child, .button-group a.button:last-child { border-radius: 0 7px 7px 0; }
 .period-range { display: flex; align-items: center; white-space: nowrap; background: #fff; border: 1px solid #999; border-radius: 8px; }
 .period-text { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.25rem; }
-.period-range .period-start, .period-range .period-days { border: none; border-radius: 0; padding: 0 0.5rem; }
+.period-range .period-start, .period-range .period-days { border: none; border-radius: 0; padding: 0 0.5rem; background: transparent; }
 .period-range .period-days { width: 3em; padding: 0; }
 .period-range .period-prev, .period-range .period-next { border: none; border-radius: 0; }
 .period-range .period-prev { border-radius: 7px 0 0 7px; }
 .period-range .period-next { border-radius: 0 7px 7px 0; }
 .period-range .period-prev.period-toward-today, .period-range .period-next.period-toward-today { background: #eef8df; }
+.period-text.period-includes-today { background: #eef8df; }
 .period-start-wrap { position: relative; display: inline-flex; }
 .period-start-wrap input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; font-size: 1rem; cursor: pointer; }
 @media (hover: hover) {
