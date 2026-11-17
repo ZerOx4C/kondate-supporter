@@ -55,6 +55,11 @@
   #prep-add { margin-bottom: 1rem; }
   .prep-text { flex: 1; min-width: 0; }
   #page-title { margin: 1rem 0 0; }
+  /* スケルトンの帯の大きさ。読み込み後の毎日(パネル1枚)・今日と明日(パネル2枚分)・前日準備(2行)のおおよその高さ */
+  .quick-skeleton-title { width: 6em; height: 1.1rem; }
+  .quick-skeleton-daily { height: calc(44px + 1rem); }
+  .quick-skeleton-day { height: calc(88px + 1.5rem); }
+  .quick-skeleton-prep { width: 70%; height: 1.2rem; margin: 0.9rem 0.5rem; }
 </style>
 </head>
 <body>
@@ -73,6 +78,21 @@
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-bolt page-title-icon" aria-hidden="true"></i>クイックサマリ</h1>
   <p class="error" id="quick-error"></p>
+
+  <div id="quick-skeleton" role="status">
+    <span class="skeleton-label">読み込み中</span>
+    <div aria-hidden="true">
+      <div class="quick-heading"><span class="skeleton quick-skeleton-title"></span></div>
+      <span class="skeleton quick-skeleton-daily"></span>
+      <div class="quick-heading"><span class="skeleton quick-skeleton-title"></span></div>
+      <span class="skeleton quick-skeleton-day"></span>
+      <div class="quick-heading"><span class="skeleton quick-skeleton-title"></span></div>
+      <span class="skeleton quick-skeleton-prep"></span>
+      <span class="skeleton quick-skeleton-prep"></span>
+      <div class="quick-heading"><span class="skeleton quick-skeleton-title"></span></div>
+      <span class="skeleton quick-skeleton-day"></span>
+    </div>
+  </div>
 
   <section id="daily-area" aria-labelledby="daily-title" hidden>
     <h2 class="quick-heading" id="daily-title">毎日</h2>

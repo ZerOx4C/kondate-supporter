@@ -2,6 +2,7 @@
 // クイックサマリ。毎日・今日・明日の献立を見るだけで並べる画面(置く・動かす・外す・編集の操作は無い)。
 // 前日準備は今日と明日の間の独立したエリアに出し、項目ごとにチェックを付けられる。付いて見えるのは、最後にチェックした時刻が今日(朝4時区切り)のものだけ。
 // 今日は朝4時区切り(端末の時刻から4時間引いた日付)。開いたときと、戻るでキャッシュから復元されたときに決め直して読み直す。
+// 開いたときだけ、献立と前日準備が届くまでスケルトンを出す(HTMLに直接書いてあり、JSでは出し直さない)。
 // パネルの見せ方は plans.js の閲覧と同じ(plans.js のパネルは編集の状態と結び付いているので写している。直すときは両方を直す)
 
 const MEALS = [["breakfast", "朝"], ["lunch", "昼"], ["dinner", "夜"]];
@@ -532,7 +533,7 @@ let quickLoaded = false; // 献立を一度でも読み込めたか
 async function loadQuickSummary(refresh = false) {
   const today = summaryToday(new Date());
   prepToday = today;
-  loadPrepTodos(refresh);
+  const prepDone = loadPrepTodos(refresh);
   const seq = ++loadSeq;
   loading = true;
   const tomorrow = addDays(today, 1);
@@ -541,7 +542,14 @@ async function loadQuickSummary(refresh = false) {
     api("GET", "/api/plans?from=" + toIsoDate(today) + "&to=" + toIsoDate(tomorrow)),
   ]);
   if (seq !== loadSeq) return;
+  // スケルトンを出している間は、前日準備も届くまで待って一度に入れ替える(後から行が入って明日のエリアがずれないように)
+  const skeleton = $("quick-skeleton");
+  if (!skeleton.hidden) {
+    await prepDone;
+    if (seq !== loadSeq) return;
+  }
   loading = false;
+  skeleton.hidden = true;
 
   if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
@@ -583,9 +591,9 @@ $("prep-list").addEventListener("click", (e) => {
   if (button) togglePrepCheck(Number(button.dataset.id));
 });
 loadQuickSummary();
-// 戻るでキャッシュから復元されたとき、今日と明日を決め直して読み直す
+// 戻るでキャッシュから復元されたとき、今日と明日を決め直して読み直す。失敗しても、読み込めていれば前の表示を残す
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) loadQuickSummary();
+  if (e.persisted) loadQuickSummary(true);
 });
 // タブやアプリから戻ったとき、今日と明日を決め直し、献立と前日準備を読み直す
 document.addEventListener("visibilitychange", () => {
