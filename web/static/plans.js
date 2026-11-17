@@ -89,7 +89,16 @@ function setupModeToggle() {
   });
 }
 
-function renderDayAreas() {
+// 開いたときだけ各日付の帯に入れるスケルトンのパネル。献立の読み込みで帯を空にするときに消える
+function createSkeletonPanel() {
+  const li = document.createElement("li");
+  li.className = "skeleton plan-skeleton";
+  li.setAttribute("aria-hidden", "true");
+  return li;
+}
+
+// withSkeleton は開いたときだけ。期間を変えたとき・復元のときに作り直す区画には入れない
+function renderDayAreas(withSkeleton = false) {
   const { start: periodStart, days: periodDays } = periodPicker.period();
   const areas = [];
   for (let i = 0; i < periodDays; i++) {
@@ -139,6 +148,7 @@ function renderDayAreas() {
       list.dataset.date = toIsoDate(addDays(periodStart, i));
       list.dataset.meal = meal;
       list.setAttribute("aria-label", label);
+      if (withSkeleton) list.appendChild(createSkeletonPanel());
       const grip = document.createElement("span");
       grip.className = "plan-bulk-grip";
       grip.setAttribute("aria-hidden", "true");
@@ -219,7 +229,8 @@ function updateDayCounts() {
     const toggle = section.querySelector(".plan-area-toggle");
     let label = section.querySelector(".plan-day-date").textContent;
     for (const [meal, name] of MEALS) {
-      const n = section.querySelector('.plan-meal[data-meal="' + meal + '"]').children.length;
+      // スケルトンを数えないよう、パネルだけを数える
+      const n = section.querySelectorAll('.plan-meal[data-meal="' + meal + '"] > .plan-panel').length;
       const count = toggle.querySelector('.plan-day-count[data-meal="' + meal + '"]');
       count.querySelector("span").textContent = String(n);
       count.classList.toggle("plan-day-count-zero", n === 0);
@@ -895,6 +906,7 @@ async function loadPlans(refresh = false) {
   ]);
   if (seq !== loadSeq) return;
   loading = false;
+  $("plans-loading").hidden = true;
   const failed = plansRes.status === "rejected" || recipesRes.status === "rejected";
   if (keep && failed) {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
@@ -1196,14 +1208,16 @@ setupPlanEditDialog();
 $("daily-toggle").addEventListener("click", () => toggleArea($("daily-toggle")));
 loadShownMeals();
 applyShownMeals();
-renderDayAreas();
+renderDayAreas(true);
 loadPlans();
 // 戻るでキャッシュから復元されたとき、集計で変えた期間と、詳細で変えた名前・画像や削除を反映する。
-// 期間が変わっていなければ日付の区画は作り直さない(開閉の状態を残す)。今日の見出しは毎回合わせ直す
+// 期間が変わっていなければ日付の区画は作り直さず(開閉の状態を残す)、失敗しても読み込めていれば前の表示を残す。
+// 変わっていれば期間を変えたときと同じ扱い。今日の見出しは毎回合わせ直す
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) {
-    if (periodPicker.reload()) renderDayAreas();
-    loadPlans();
+    const periodChanged = periodPicker.reload();
+    if (periodChanged) renderDayAreas();
+    loadPlans(!periodChanged);
   }
   markToday();
 });
