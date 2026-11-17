@@ -234,6 +234,7 @@ async function loadSummary(refresh = false) {
   ]);
   if (seq !== loadSeq) return;
   loading = false;
+  $("summary-skeleton").hidden = true;
   const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
   if (failed && refresh && summaryLoaded) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
@@ -631,12 +632,13 @@ adjustButton.addEventListener("click", () => {
 });
 const periodPicker = setupPeriodPicker($("period-range"), loadSummary);
 loadSummary();
-// 戻るでキャッシュから復元されたとき、献立で変えた期間と、献立・詳細で変えた中身を反映する
+// 戻るでキャッシュから復元されたとき、献立で変えた期間と、献立・詳細で変えた中身を反映する。
+// 期間が変わっていなければ、失敗しても読み込めていれば前の表示を残す。変わっていれば期間を変えたときと同じ扱い
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) {
     setAdjusting(false);
-    periodPicker.reload();
-    loadSummary();
+    const periodChanged = periodPicker.reload();
+    loadSummary(!periodChanged);
   }
 });
 // タブやアプリから戻ったとき、献立・詳細での変更を反映する。期間と調整モードはそのまま

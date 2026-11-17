@@ -46,6 +46,12 @@
   .breakdown-when { font-size: 0.85rem; color: #777; }
   .breakdown-amount { flex: none; white-space: nowrap; padding-right: 0.5rem; }
   #page-title { margin: 1rem 0 0; }
+  /* スケルトンの行。通常モードの集計表の行(高さ・区切り線・量の右端)に合わせる */
+  .summary-skeleton-rows { margin: 1rem 0; }
+  .summary-skeleton-row { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+  .summary-skeleton-row + .summary-skeleton-row { border-top: 1px solid #ddd; }
+  .summary-skeleton-name { width: 6em; height: 1rem; }
+  .summary-skeleton-amount { width: 3em; height: 1rem; margin-right: 36px; }
 </style>
 </head>
 <body>
@@ -80,6 +86,23 @@
   <div><button type="button" id="adjust-button" class="icon-only" aria-pressed="false" aria-label="調整モード" title="調整モード"><i class="ti ti-adjustments" aria-hidden="true"></i></button></div>
   <p class="error" id="summary-error"></p>
   <p id="summary-warning" class="summary-warning" hidden><i class="ti ti-alert-triangle warning-icon" aria-hidden="true"></i>換算できない量を合計から除いています</p>
+  <div id="summary-skeleton" role="status">
+    <span class="skeleton-label">読み込み中</span>
+    <div class="summary-skeleton-rows" aria-hidden="true">
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+      <div class="summary-skeleton-row"><span class="skeleton summary-skeleton-name"></span><span class="skeleton summary-skeleton-amount"></span></div>
+    </div>
+  </div>
   <table id="summary-table" class="amount-table" aria-label="材料の合計" hidden><tbody></tbody></table>
   <p id="summary-empty" hidden>集計する材料がありません</p>
   <p id="summary-all-hidden" hidden>すべての材料を非表示にしています</p>
