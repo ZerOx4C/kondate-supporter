@@ -449,7 +449,7 @@ let loadSeq = 0;
 let loading = false;
 let listLoaded = false; // 一度でも読み込めたか
 
-// refresh=true は画面を移っていない読み直し。読み込めていれば条件・入力欄をそのままにし、失敗しても前の表示を残す
+// refresh=true は画面を移っていない読み直し(戻るでキャッシュから復元・タブやアプリから戻ったとき)。読み込めていれば条件・入力欄をそのままにし、失敗しても前の表示を残す
 async function loadList(refresh = false) {
   const error = $("list-error");
   const keep = refresh && listLoaded;
@@ -462,6 +462,7 @@ async function loadList(refresh = false) {
   } catch (e) {
     if (seq !== loadSeq) return;
     loading = false;
+    $("recipes-skeleton").hidden = true;
     if (keep) {
       error.textContent = "一覧を読み込めませんでした: " + e.message;
       return;
@@ -483,6 +484,7 @@ async function loadList(refresh = false) {
   }
   if (seq !== loadSeq) return;
   loading = false;
+  $("recipes-skeleton").hidden = true;
   error.textContent = "";
   [recipes, allValues.tag, allValues.ingredient] = loaded;
   if (keep) {
@@ -505,9 +507,9 @@ async function loadList(refresh = false) {
   applyFilter();
 }
 
-// ブラウザの戻るでキャッシュから復元されたときは、詳細ページでの変更を反映するため読み直す
+// ブラウザの戻るでキャッシュから復元されたときは、詳細ページでの変更を反映するため読み直す。失敗しても、読み込めていれば前の表示を残す
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) loadList();
+  if (e.persisted) loadList(true);
 });
 
 // タブやアプリから戻ったとき、別のタブでの「作った」・編集・削除を反映する。条件と並び順は今のまま
