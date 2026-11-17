@@ -1,5 +1,8 @@
 html { scrollbar-gutter: stable; }
 html:has(dialog[open]:not(.menu)) { overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
 body { font-family: sans-serif; margin: 0 auto; padding: 1rem 1rem calc(2rem + 44px); max-width: 40rem; -webkit-user-select: none; user-select: none; }
 header { display: flex; justify-content: space-between; align-items: center; }
 h1 { margin: 0; font-size: 1.4rem; }
