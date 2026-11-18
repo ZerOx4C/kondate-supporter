@@ -122,11 +122,11 @@ function placeMenu(menu, anchor, align = "right") {
   menu.style.left = Math.max(margin, left + window.scrollX) + "px";
 }
 
-// 上部右のメニューボタンと、その下に開くメニュー。一覧・献立・集計で共用
-function setupMainMenu(button, menu) {
+// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリと詳細の抽出で共用。alignはplaceMenuと同じ
+function setupMainMenu(button, menu, align = "right") {
   button.addEventListener("click", () => {
     menu.showModal();
-    placeMenu(menu, button);
+    placeMenu(menu, button, align);
     menu.querySelector("a, button").focus();
   });
   onOutsideTap(menu, () => menu.close());
@@ -135,7 +135,7 @@ function setupMainMenu(button, menu) {
     if (e.target.closest("a")) menu.close();
   });
   window.addEventListener("resize", () => {
-    if (menu.open) placeMenu(menu, button);
+    if (menu.open) placeMenu(menu, button, align);
   });
 }
 

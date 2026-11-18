@@ -584,7 +584,7 @@ async function loadQuickSummary(refresh = false) {
 }
 
 setupPageNav($("page-nav"));
-setupMainMenu($("menu-button"), $("main-menu"));
+setupMainMenu($("menu-button"), $("main-menu"), "left");
 setupPrepDialog();
 $("prep-list").addEventListener("click", (e) => {
   const button = e.target.closest(".prep-check");

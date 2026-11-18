@@ -383,7 +383,7 @@ $("sort-button").addEventListener("click", () => {
 onOutsideTap(sortMenu, () => sortMenu.close());
 
 setupPageNav($("page-nav"));
-setupMainMenu($("menu-button"), $("main-menu"));
+setupMainMenu($("menu-button"), $("main-menu"), "left");
 
 window.addEventListener("resize", () => {
   if (sortMenu.open) placeMenu(sortMenu, $("sort-button"), "left");

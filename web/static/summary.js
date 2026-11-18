@@ -617,7 +617,7 @@ function openBreakdown(group) {
 }
 
 setupPageNav($("page-nav"));
-setupMainMenu($("menu-button"), $("main-menu"));
+setupMainMenu($("menu-button"), $("main-menu"), "left");
 const breakdownDialog = $("breakdown-dialog");
 $("breakdown-dialog-close").addEventListener("click", () => breakdownDialog.close());
 onOutsideTap(breakdownDialog, () => breakdownDialog.close());

@@ -1192,7 +1192,7 @@ async function removePlan(panel) {
 }
 
 setupPageNav($("page-nav"));
-setupMainMenu($("menu-button"), $("main-menu"));
+setupMainMenu($("menu-button"), $("main-menu"), "left");
 const periodPicker = setupPeriodPicker($("period-range"), () => {
   renderDayAreas();
   loadPlans();
