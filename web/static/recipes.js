@@ -10,7 +10,7 @@ const allValues = { tag: [], ingredient: [] }; // tagはid昇順、ingredientは
 const selectedValues = { tag: [], ingredient: [] }; // 常にallValuesと同じ並び
 let dialogKind = "tag"; // 絞り込みダイアログで今扱っている種類
 let searchKeyword = ""; // 検索のキーワード(前後の空白は除く)
-let searchScope = "name"; // 探す対象(name / body)
+let searchScope = "name"; // 探す対象(SEARCH_SCOPES のキー)
 let sortOrder = "new"; // 並び順(new / name / cooked-desc / cooked-asc)
 const candidateBusy = new Set(); // 候補に追加を送信中のレシピのid
 const POPULAR_TAG = "好評"; // 一覧タイルを強調するタグ名(完全一致)
@@ -24,6 +24,15 @@ const SORT_ORDERS = {
   name: { label: "名前順", icon: "ti-abc", desc: false, compare: compareName },
   "cooked-desc": { label: "作った回数が多い順", icon: "ti-chef-hat", desc: true, compare: (a, b) => b.cooked_count - a.cooked_count || compareName(a, b) },
   "cooked-asc": { label: "作った回数が少ない順", icon: "ti-chef-hat", desc: false, compare: (a, b) => a.cooked_count - b.cooked_count || compareName(a, b) },
+};
+
+// 探す対象ごとの文言と、キーワードと比べる文字列。キーの並びが切り替えの順
+// 複数の値は改行でつなぐ。語は空白を含まないので、語ごとにどれか1つに含まれていれば一致になる
+const SEARCH_SCOPES = {
+  name: { label: "名前で探す", text: (r) => r.name },
+  body: { label: "名前と本文で探す", text: (r) => r.name + "\n" + r.body },
+  tag: { label: "タグで探す", text: (r) => FILTERS.tag.values(r).join("\n") },
+  ingredient: { label: "材料名で探す", text: (r) => FILTERS.ingredient.values(r).join("\n") },
 };
 
 // 大文字小文字・全角半角・ひらがなカタカナを区別せずに比べるための正規化
@@ -49,9 +58,10 @@ function readKeywordFromUrl() {
   return new URLSearchParams(location.search).get("q") ?? "";
 }
 
-// body 以外(知らない値・name)は名前のみとして扱う
+// 知らない値・name は名前のみとして扱う
 function readScopeFromUrl() {
-  return new URLSearchParams(location.search).get("scope") === "body" ? "body" : "name";
+  const v = new URLSearchParams(location.search).get("scope");
+  return v !== null && v !== "name" && Object.hasOwn(SEARCH_SCOPES, v) ? v : "name";
 }
 
 // 知らない値・new は新着順として扱う
@@ -63,7 +73,7 @@ function readSortFromUrl() {
 function writeUrl() {
   const params = new URLSearchParams();
   if (searchKeyword !== "") params.set("q", searchKeyword);
-  if (searchScope === "body") params.set("scope", "body");
+  if (searchScope !== "name") params.set("scope", searchScope);
   if (sortOrder !== "new") params.set("sort", sortOrder);
   for (const [kind, f] of Object.entries(FILTERS)) {
     for (const v of selectedValues[kind]) params.append(f.param, v);
@@ -72,9 +82,8 @@ function writeUrl() {
   history.replaceState(null, "", qs ? "?" + qs : location.pathname);
 }
 
-// 名前と本文は改行でつないで1回比べる。語は空白を含まないので、語ごとに名前か本文のどちらかに含まれていれば一致になる
 function matchesSearch(recipe) {
-  return matchesKeyword(searchScope === "body" ? recipe.name + "\n" + recipe.body : recipe.name, searchKeyword);
+  return matchesKeyword(SEARCH_SCOPES[searchScope].text(recipe), searchKeyword);
 }
 
 function filteredRecipes() {
@@ -415,17 +424,17 @@ $("recipe-list").addEventListener("click", (e) => {
   window.scrollTo(0, 0);
 });
 
-const SCOPE_LABELS = { name: "名前で探す", body: "名前と本文で探す" };
 const searchInput = $("search-input");
 function renderSearchScope() {
-  $("search-scope-label").textContent = SCOPE_LABELS[searchScope];
-  searchInput.setAttribute("aria-label", SCOPE_LABELS[searchScope]);
+  $("search-scope-label").textContent = SEARCH_SCOPES[searchScope].label;
+  searchInput.setAttribute("aria-label", SEARCH_SCOPES[searchScope].label);
 }
 function updateClearButton() {
   $("search-clear").hidden = searchInput.value === "";
 }
 $("search-scope-button").addEventListener("click", () => {
-  searchScope = searchScope === "name" ? "body" : "name";
+  const keys = Object.keys(SEARCH_SCOPES);
+  searchScope = keys[(keys.indexOf(searchScope) + 1) % keys.length];
   renderSearchScope();
   applyFilter();
 });
