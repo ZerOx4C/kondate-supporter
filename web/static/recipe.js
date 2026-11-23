@@ -188,6 +188,7 @@ async function setPendingBodyImage(li, file) {
     clearBodyChange(li);
     bodyImages.get(li).change = { blob, url: URL.createObjectURL(blob) };
     renderBodyImage(li);
+    fitBodyHeight(li.querySelector(".body-text"));
   } catch (e) {
     showError(e.message);
   } finally {
@@ -200,6 +201,7 @@ function removeBodyImage(li) {
   clearBodyChange(li);
   if (s.saved) s.change = "remove";
   renderBodyImage(li);
+  fitBodyHeight(li.querySelector(".body-text"));
 }
 
 let bodyImageTarget = null; // 「画像を選ぶ」を押した本文の行
@@ -981,7 +983,7 @@ function showView(recipe) {
   const ingredientRows = planIngredientRows(recipe, scale);
   renderViewIngredients(ingredientRows, recipe, scale);
   $("view-ingredients").hidden = ingredientRows.length === 0;
-  // 文も画像も無い本文は出さない。画像のある本文は左に小さな正方形の画像を出す
+  // 文も画像も無い本文は出さない。画像のある本文は左に本文の幅の3分の1の正方形の画像を出す
   const viewBodies = recipe.bodies.filter((b) => b.text.trim() !== "" || b.image_url).map((b) => {
     const div = document.createElement("div");
     div.className = "view-body";

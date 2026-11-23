@@ -28,14 +28,14 @@
 .view-body + .view-body { border-top: 1px solid #ddd; margin-top: 1rem; padding-top: 1rem; }
 .view-body a { overflow-wrap: anywhere; }
 .view-body.has-image { display: flex; gap: 0.75rem; align-items: flex-start; }
-.view-body-image { flex: none; width: 5rem; height: 5rem; object-fit: cover; border-radius: 4px; }
+.view-body-image { flex: none; width: calc(100% / 3); height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .view-body-text { flex: 1; min-width: 0; white-space: pre-wrap; }
 .ingredient-row .body-text { flex: 1; min-width: 0; resize: none; overflow: hidden; }
-.body-image { flex: none; padding: 0.25rem; box-sizing: border-box; }
-.body-image-box { position: relative; width: 5rem; height: 5rem; }
-.body-image-box .body-image-preview { height: 100%; }
-.body-image-box .recipe-image { height: 100%; margin: 0; border-radius: 4px; }
-.body-image-box .paste-area { padding: 0; border-radius: 4px; }
+.body-image { flex: 0 0 calc(100% / 3); padding: 0.25rem; box-sizing: border-box; }
+.body-image-box { position: relative; width: 100%; aspect-ratio: 1; }
+.body-image-box .body-image-preview { position: absolute; inset: 0; }
+.body-image-box .recipe-image { height: 100%; margin: 0; }
+.body-image-box .paste-area { padding: 0; }
 .body-image-box button { position: absolute; background: rgba(255, 255, 255, 0.85); border: 1px solid #999; border-radius: 8px; }
 .body-image-pick { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .body-image-remove { right: 0.25rem; bottom: 0.25rem; }
