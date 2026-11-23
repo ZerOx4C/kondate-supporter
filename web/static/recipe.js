@@ -17,6 +17,7 @@ let imageChange = null; // 編集中の画像の変更。null=変更なし / {bl
 // 献立の行から開いたときの、その行(?plan_id=)。それ以外はnull
 const planId = new URLSearchParams(location.search).get("plan_id");
 let plan = null;
+let conversionRecipes = []; // 平均換算量の元にする全レシピ(?plan_id= のときだけ読む)
 
 // 一覧・献立・集計・クイックサマリから来たときだけブラウザの戻るで戻る(一覧の絞り込み条件や集計の期間などをURLごと残すため)
 const cameFrom = (() => {
@@ -216,20 +217,74 @@ function renderViewTags(names) {
   }));
 }
 
-// 閲覧表示に出す材料の行。献立の行から開いたときは、削除状態の材料(removed)を元の位置に残し、追加した材料(added)を末尾に足す。
+// 追加した材料と、同じ名前のレシピの材料の量の近さ(相対差 |a-b|/max(a,b)。小さいほど近い)。比べられなければnull。
+// 候補の量は献立の人数に換算した後の値、追加した材料は書いたままの値で比べる(丸めない)。
+// まず書式が完全に一致する組(追加の量→参考量の順に、候補の量→参考量)を探し、無ければ平均換算量で換算できる組を同じ順で探す
+function addedDistance(added, candidate, recipe, scale, pairs) {
+  const sides = (i, convert) => [[i.format, i.quantity], [i.reference_format, i.reference_quantity]]
+    .filter(([, quantity]) => quantity !== null)
+    .map(([format, quantity]) => ({ format, quantity: convert(quantity) }));
+  const addedSides = sides(added, (q) => q);
+  const candidateSides = sides(candidate, (q) => scaleQuantity(q, recipe, scale));
+  const relative = (a, b) => (a === b ? 0 : Math.abs(a - b) / Math.max(a, b));
+  for (const a of addedSides) {
+    for (const c of candidateSides) {
+      if (a.format === c.format) return relative(a.quantity, c.quantity);
+    }
+  }
+  for (const a of addedSides) {
+    for (const c of candidateSides) {
+      const ratio = conversionRatio(pairs, c.format, a.format);
+      if (ratio !== null) return relative(a.quantity, c.quantity * ratio);
+    }
+  }
+  return null;
+}
+
+// 追加した材料を置く先の、レシピの材料の行の番号(その行のすぐ下に置く)。同じ名前の行(削除状態も含む)のうち最も近い行、
+// 同じ近さなら前の行。どれとも比べられなければ同じ名前の最初の行。同じ名前が無ければ-1(末尾)
+function addedPlacement(added, recipe, scale, conversions) {
+  let first = -1;
+  let best = -1;
+  let bestDistance = Infinity;
+  recipe.ingredients.forEach((candidate, index) => {
+    if (candidate.name !== added.name) return;
+    if (first < 0) first = index;
+    const distance = addedDistance(added, candidate, recipe, scale, conversions.get(added.name));
+    if (distance !== null && distance < bestDistance) {
+      best = index;
+      bestDistance = distance;
+    }
+  });
+  return best >= 0 ? best : first;
+}
+
+// 閲覧表示に出す材料の行。献立の行から開いたときは、削除状態の材料(removed)を元の位置に残し、追加した材料(added)を同じ名前の材料の行のすぐ下に足す(同じ名前が無ければ末尾)。
 // 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は summary.js の planIngredients・plans.js の材料のダイアログと同じ。quick-summary.js の材料の変更の印も同じ。変えるときは4か所を直す
-function planIngredientRows(recipe) {
+function planIngredientRows(recipe, scale) {
   if (plan === null) return recipe.ingredients.map((ingredient) => ({ ingredient, removed: false, added: false }));
   const changes = plan.ingredient_changes;
   const removed = new Set(changes.removed.map((r) => r.name + "\u0000" + r.occurrence));
   const seen = new Map();
-  const rows = recipe.ingredients.map((ingredient) => {
+  const base = recipe.ingredients.map((ingredient) => {
     const occurrence = seen.get(ingredient.name) ?? 0;
     seen.set(ingredient.name, occurrence + 1);
     return { ingredient, removed: removed.has(ingredient.name + "\u0000" + occurrence), added: false };
   });
-  for (const ingredient of changes.added) rows.push({ ingredient, removed: false, added: true });
-  return rows;
+  // 比べるための平均換算量。表示中のレシピは今の値に差し替える(編集して保存した後も古い値で並べないため)
+  const conversions = buildConversions(conversionRecipes.filter((r) => r.id !== recipe.id).concat(recipe));
+  const below = new Map(); // レシピの材料の行の番号 → その下に置く追加した材料
+  const tail = [];
+  for (const ingredient of changes.added) {
+    const row = { ingredient, removed: false, added: true };
+    const index = addedPlacement(ingredient, recipe, scale, conversions);
+    if (index < 0) {
+      tail.push(row);
+    } else {
+      below.set(index, (below.get(index) ?? []).concat(row));
+    }
+  }
+  return base.flatMap((row, index) => [row, ...(below.get(index) ?? [])]).concat(tail);
 }
 
 // 閲覧表示の材料は名前と量(書式に数量を当てはめた文字列)の2列の表にする。参考量があれば量の後ろに括弧で添える。
@@ -241,13 +296,14 @@ function renderViewIngredients(rows, recipe, scale) {
       ? formatAmount(format, quantityText(quantity, false))
       : formatAmount(format, quantityText(scaleQuantity(quantity, recipe, scale), round));
     const tr = document.createElement("tr");
+    tr.classList.toggle("added", added);
     const reference = i.reference_format === "" ? "" : "(" + amount(i.reference_format, i.reference_quantity) + ")";
     for (const text of [i.name, amount(i.format, i.quantity) + reference]) {
       const td = document.createElement("td");
-      if (removed) {
-        const del = document.createElement("del");
-        del.textContent = text;
-        td.append(del);
+      if (removed || added) {
+        const mark = document.createElement(removed ? "del" : "ins");
+        mark.textContent = text;
+        td.append(mark);
       } else {
         td.textContent = text;
       }
@@ -699,7 +755,7 @@ function showView(recipe) {
   if (recipe.image_url) viewImage.src = recipe.image_url;
   else viewImage.removeAttribute("src");
   viewImage.hidden = !recipe.image_url;
-  const ingredientRows = planIngredientRows(recipe);
+  const ingredientRows = planIngredientRows(recipe, scale);
   renderViewIngredients(ingredientRows, recipe, scale);
   $("view-ingredients").hidden = ingredientRows.length === 0;
   renderBody($("view-body"), recipe.body);
@@ -892,7 +948,11 @@ async function load() {
       // メモの行は開けるレシピが無いので、行が無いときと同じに扱う
       if (row.recipe_id === null) throw new Error("献立に置いたものが見つかりません");
       plan = row;
-      showView(await api("GET", "/api/recipes/" + row.recipe_id));
+      // 一覧は追加した材料を置く位置を決める換算の元なので、取れなくても単位が同じ量どうしで比べて表示を続ける
+      const [recipe, list] = await Promise.allSettled([api("GET", "/api/recipes/" + row.recipe_id), api("GET", "/api/recipes")]);
+      if (recipe.status === "rejected") throw recipe.reason;
+      if (list.status === "fulfilled") conversionRecipes = list.value;
+      showView(recipe.value);
     } catch (e) {
       showLoadError("レシピを読み込めませんでした: " + e.message);
     }

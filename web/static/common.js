@@ -385,3 +385,40 @@ function autoScrollSpeed(clientY) {
   if (clientY > window.innerHeight - AUTO_SCROLL_EDGE) return AUTO_SCROLL_MAX * Math.min(1, (clientY - (window.innerHeight - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE);
   return 0;
 }
+
+// 平均換算量の元(集計と、詳細の追加した材料を置く位置の判定で共用)。全レシピの材料のうち、同じ材料名(完全一致)で量と参考量の両方に0でない数があり、書式が違う行から、
+// 単位の組(向きは問わない)ごとに行ごとの比を集める。比は「小さい方の書式1あたりの大きい方の書式の数」(人数の倍率は比に影響しないので掛けない)。
+// 戻り値は Map<材料名, Map<組のキー, { sum, count }>>
+function buildConversions(recipes) {
+  const conversions = new Map();
+  for (const recipe of recipes) {
+    for (const i of recipe.ingredients) {
+      if (!i.quantity || !i.reference_quantity || i.format === i.reference_format) continue;
+      const aIsQuantity = i.format < i.reference_format;
+      const a = aIsQuantity ? i.format : i.reference_format;
+      const b = aIsQuantity ? i.reference_format : i.format;
+      const ratio = aIsQuantity ? i.reference_quantity / i.quantity : i.quantity / i.reference_quantity;
+      let pairs = conversions.get(i.name);
+      if (!pairs) {
+        pairs = new Map();
+        conversions.set(i.name, pairs);
+      }
+      const key = a + "\u0000" + b;
+      const pair = pairs.get(key) || { sum: 0, count: 0 };
+      pair.sum += ratio;
+      pair.count++;
+      pairs.set(key, pair);
+    }
+  }
+  return conversions;
+}
+
+// 1 from を to に換算したときの倍率。直接の組が無ければ null。逆向きは平均の逆数を使う
+function conversionRatio(pairs, from, to) {
+  if (!pairs) return null;
+  const fromIsA = from < to;
+  const pair = pairs.get(fromIsA ? from + "\u0000" + to : to + "\u0000" + from);
+  if (!pair) return null;
+  const avg = pair.sum / pair.count;
+  return fromIsA ? avg : 1 / avg;
+}
