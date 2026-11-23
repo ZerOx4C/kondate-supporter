@@ -25,7 +25,8 @@ func NewRecipeHandler(svc *service.RecipeService) *RecipeHandler {
 
 type recipeRequest struct {
 	Name string `json:"name"`
-	Body string `json:"body"`
+	// Bodiesは無い・nullのときは空として扱い、本文を全部外す。
+	Bodies []string `json:"bodies"`
 	// Servingsは整数のリテラルだけを受け付けるため、生のまま受けて自分で読む。無い・nullのときは0。
 	Servings json.RawMessage `json:"servings"`
 	// Tagsは無い・nullのときは空として扱い、タグを全部外す。
@@ -117,7 +118,7 @@ func (h *RecipeHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Create(r.Context(), req.Name, req.Body, servings, req.Tags, ingredientInputs(req.Ingredients))
+	rec, err := h.svc.Create(r.Context(), req.Name, req.Bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -139,7 +140,7 @@ func (h *RecipeHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Update(r.Context(), id, req.Name, req.Body, servings, req.Tags, ingredientInputs(req.Ingredients))
+	rec, err := h.svc.Update(r.Context(), id, req.Name, req.Bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -184,7 +185,7 @@ func decodeImportItem(raw json.RawMessage) service.ImportItem {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return service.ImportItem{Err: errImportItemFormat}
 	}
-	item := service.ImportItem{Recipe: model.Recipe{Name: req.Title, Body: req.Body, Tags: req.Tags}}
+	item := service.ImportItem{Recipe: model.Recipe{Name: req.Title, Bodies: []string{req.Body}, Tags: req.Tags}}
 	n, err := parseIntLiteral(req.CookedCount)
 	if err != nil {
 		item.Err = service.ErrCookedCountInvalid

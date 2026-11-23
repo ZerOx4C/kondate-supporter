@@ -6,7 +6,7 @@ const editMode = $("edit-mode");
 
 let current = null; // 表示中のレシピ。新規作成中はnull
 let mode = "view";
-let snapshot = { name: "", body: "", servings: 0, tags: [], ingredients: [] };
+let snapshot = { name: "", bodies: [], servings: 0, tags: [], ingredients: [] };
 let editTags = []; // 編集中のタグ名
 let tagOptions = []; // タグ入力欄の候補(GET /api/tags)
 let busy = false;
@@ -408,8 +408,8 @@ function createIngredientRow(name, amount, reference) {
   handle.className = "icon-only ingredient-handle";
   handle.innerHTML = '<i class="ti ti-grip-vertical" aria-hidden="true"></i>';
   handle.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
-  handle.addEventListener("pointerdown", startIngredientDrag);
-  handle.addEventListener("keydown", onIngredientHandleKey);
+  handle.addEventListener("pointerdown", startRowDrag);
+  handle.addEventListener("keydown", onRowHandleKey);
   const button = document.createElement("button");
   button.type = "button";
   button.className = "icon-only ingredient-remove";
@@ -457,15 +457,109 @@ function removeIngredientRow(li) {
   (next ? next.querySelector(".ingredient-remove") : $("add-ingredient-button")).focus();
 }
 
+// 並べ替えた欄の外す・掴む部分の名前を付け直す(材料の欄と本文の欄で共用するドラッグ・矢印キーの処理から呼ぶ)
+function relabelRows(list) {
+  if (list.id === "edit-bodies") updateBodyLabels();
+  else updateIngredientLabels();
+}
+
+// 本文の行。掴む部分・本文の欄・外すボタンを材料の行と同じパネルに並べる
+function createBodyRow(text) {
+  const li = document.createElement("li");
+  li.className = "ingredient-row";
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "icon-only ingredient-handle";
+  handle.innerHTML = '<i class="ti ti-grip-vertical" aria-hidden="true"></i>';
+  handle.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+  handle.addEventListener("pointerdown", startRowDrag);
+  handle.addEventListener("keydown", onRowHandleKey);
+  const textarea = document.createElement("textarea");
+  textarea.className = "body-text";
+  textarea.rows = 5;
+  textarea.placeholder = "本文";
+  textarea.value = text;
+  textarea.addEventListener("input", () => fitBodyHeight(textarea));
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-only ingredient-remove";
+  button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+  button.addEventListener("click", () => removeBodyRow(li));
+  li.append(handle, textarea, button);
+  return li;
+}
+
+// 本文の欄を中身の高さまで伸ばす(最小はrows)。隠れている間は測れないので、表示した後に呼ぶ
+function fitBodyHeight(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = textarea.scrollHeight + "px";
+}
+
+function fitAllBodyHeights() {
+  for (const ta of $("edit-bodies").querySelectorAll(".body-text")) fitBodyHeight(ta);
+}
+
+function renderEditBodies(bodies) {
+  const rows = bodies.map(createBodyRow);
+  if (rows.length === 0) rows.push(createBodyRow(""));
+  $("edit-bodies").replaceChildren(...rows);
+  updateBodyLabels();
+}
+
+// 本文には短い見出しが無いので、行の番号で区別する
+function updateBodyLabels() {
+  Array.from($("edit-bodies").children).forEach((li, index) => {
+    const n = index + 1;
+    const fields = [[".ingredient-remove", n + "件目の本文を外す"], [".ingredient-handle", n + "件目の本文を動かす"], [".body-text", n + "件目の本文"]];
+    for (const [selector, label] of fields) {
+      const el = li.querySelector(selector);
+      el.setAttribute("aria-label", label);
+      if (selector !== ".body-text") el.title = label;
+    }
+  });
+}
+
+function addBodyRow() {
+  const li = createBodyRow("");
+  $("edit-bodies").append(li);
+  updateBodyLabels();
+  const ta = li.querySelector(".body-text");
+  fitBodyHeight(ta);
+  ta.focus();
+}
+
+// 中身のある本文だけ確認する。外した行のあとのフォーカスは材料の行と同じ
+async function removeBodyRow(li) {
+  if (busy) return;
+  if (li.querySelector(".body-text").value.trim() !== "" && !(await confirmAction("この本文を外しますか？", "外す"))) return;
+  const list = $("edit-bodies");
+  const index = Array.from(list.children).indexOf(li);
+  if (index < 0) return;
+  li.remove();
+  updateBodyLabels();
+  const next = list.children[Math.min(index, list.children.length - 1)];
+  (next ? next.querySelector(".ingredient-remove") : $("add-body-button")).focus();
+}
+
+// 画面の順の本文。空の行も含める(サーバーが捨てる)
+function readBodyRows() {
+  return Array.from($("edit-bodies").querySelectorAll(".body-text"), (ta) => ta.value);
+}
+
+// 空の本文は保存で捨てられるので、未保存の変更の判定からは除く
+function meaningfulBodies(rows) {
+  return rows.filter((t) => t.trim() !== "");
+}
+
 // 掴む部分のドラッグ。掴んだ行はtransformで指に付けて動かし、DOMの順は離したときに1回だけ入れ替える
 // (動かしている間に入れ替えると行の位置が変わり、入る位置の計算も見た目も跳ぶため)
-let ingredientDrag = null;
+let rowDrag = null;
 
-function startIngredientDrag(e) {
-  if (busy || ingredientDrag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+function startRowDrag(e) {
+  if (busy || rowDrag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
   e.preventDefault();
   const handle = e.currentTarget;
-  const list = $("edit-ingredients");
+  const list = handle.closest("ul");
   const rows = Array.from(list.children);
   const row = handle.closest("li");
   const rects = rows.map((li) => {
@@ -475,7 +569,7 @@ function startIngredientDrag(e) {
   const index = rows.indexOf(row);
   handle.focus();
   handle.setPointerCapture(e.pointerId);
-  ingredientDrag = {
+  rowDrag = {
     handle, list, rows, row, index, rects, target: index,
     pointerId: e.pointerId,
     shift: rects[index].height + (parseFloat(getComputedStyle(list).rowGap) || 0),
@@ -485,30 +579,30 @@ function startIngredientDrag(e) {
   };
   list.classList.add("sorting");
   row.classList.add("dragging");
-  handle.addEventListener("pointermove", onIngredientDragMove);
-  handle.addEventListener("pointerup", onIngredientDragUp);
-  handle.addEventListener("pointercancel", onIngredientDragCancel);
-  handle.addEventListener("lostpointercapture", onIngredientDragCancel);
-  window.addEventListener("scroll", updateIngredientDrag);
-  ingredientDrag.frame = requestAnimationFrame(autoScrollIngredientDrag);
+  handle.addEventListener("pointermove", onRowDragMove);
+  handle.addEventListener("pointerup", onRowDragUp);
+  handle.addEventListener("pointercancel", onRowDragCancel);
+  handle.addEventListener("lostpointercapture", onRowDragCancel);
+  window.addEventListener("scroll", updateRowDrag);
+  rowDrag.frame = requestAnimationFrame(autoScrollRowDrag);
 }
 
-function onIngredientDragMove(e) {
-  if (e.pointerId !== ingredientDrag.pointerId) return;
-  ingredientDrag.clientY = e.clientY;
-  updateIngredientDrag();
+function onRowDragMove(e) {
+  if (e.pointerId !== rowDrag.pointerId) return;
+  rowDrag.clientY = e.clientY;
+  updateRowDrag();
 }
 
-function onIngredientDragUp(e) {
-  if (e.pointerId === ingredientDrag.pointerId) endIngredientDrag(true);
+function onRowDragUp(e) {
+  if (e.pointerId === rowDrag.pointerId) endRowDrag(true);
 }
 
-function onIngredientDragCancel(e) {
-  if (e.pointerId === ingredientDrag.pointerId) endIngredientDrag(false);
+function onRowDragCancel(e) {
+  if (e.pointerId === rowDrag.pointerId) endRowDrag(false);
 }
 
-function updateIngredientDrag() {
-  const d = ingredientDrag;
+function updateRowDrag() {
+  const d = rowDrag;
   const offset = d.clientY + window.scrollY - d.startPageY;
   const center = d.rects[d.index].top + d.rects[d.index].height / 2 + offset;
   let target = 0;
@@ -530,22 +624,22 @@ function updateIngredientDrag() {
 }
 
 // 表示領域の上端・下端に近づけている間、近いほど速くスクロールする
-function autoScrollIngredientDrag() {
-  const d = ingredientDrag;
+function autoScrollRowDrag() {
+  const d = rowDrag;
   const speed = autoScrollSpeed(d.clientY);
-  if (speed !== 0) window.scrollBy(0, speed); // scrollイベントがupdateIngredientDragを呼ぶ
-  d.frame = requestAnimationFrame(autoScrollIngredientDrag);
+  if (speed !== 0) window.scrollBy(0, speed); // scrollイベントがupdateRowDragを呼ぶ
+  d.frame = requestAnimationFrame(autoScrollRowDrag);
 }
 
 // 動きのアニメーションを止めてからtransformを外す(順が逆だと、外す瞬間に行が元の位置へ戻って見える)
-function endIngredientDrag(commit) {
-  const d = ingredientDrag;
+function endRowDrag(commit) {
+  const d = rowDrag;
   cancelAnimationFrame(d.frame);
-  window.removeEventListener("scroll", updateIngredientDrag);
-  d.handle.removeEventListener("pointermove", onIngredientDragMove);
-  d.handle.removeEventListener("pointerup", onIngredientDragUp);
-  d.handle.removeEventListener("pointercancel", onIngredientDragCancel);
-  d.handle.removeEventListener("lostpointercapture", onIngredientDragCancel);
+  window.removeEventListener("scroll", updateRowDrag);
+  d.handle.removeEventListener("pointermove", onRowDragMove);
+  d.handle.removeEventListener("pointerup", onRowDragUp);
+  d.handle.removeEventListener("pointercancel", onRowDragCancel);
+  d.handle.removeEventListener("lostpointercapture", onRowDragCancel);
   if (d.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
   d.list.classList.remove("sorting");
   for (const li of d.rows) li.style.transform = "";
@@ -553,14 +647,14 @@ function endIngredientDrag(commit) {
   if (commit && d.target !== d.index) {
     const others = d.rows.filter((li) => li !== d.row);
     d.list.insertBefore(d.row, others[d.target] || null);
-    updateIngredientLabels();
+    relabelRows(d.list);
   }
-  ingredientDrag = null;
+  rowDrag = null;
   d.handle.focus();
 }
 
-function onIngredientHandleKey(e) {
-  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || busy || ingredientDrag) return;
+function onRowHandleKey(e) {
+  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || busy || rowDrag) return;
   e.preventDefault(); // ページのスクロールを止める
   const row = e.currentTarget.closest("li");
   if (e.key === "ArrowUp") {
@@ -570,7 +664,7 @@ function onIngredientHandleKey(e) {
     if (row.nextElementSibling) row.parentElement.insertBefore(row, row.nextElementSibling.nextElementSibling);
     else return;
   }
-  updateIngredientLabels();
+  relabelRows(row.parentElement);
   e.currentTarget.focus(); // DOMの中で動かすとフォーカスが外れるブラウザがある
 }
 
@@ -700,7 +794,7 @@ let collectCandidates = [];
 
 function openCollectDialog() {
   if (busy) return;
-  collectCandidates = collectIngredientCandidates($("edit-body").value);
+  collectCandidates = collectIngredientCandidates(readBodyRows().join("\n"));
   const empty = collectCandidates.length === 0;
   $("collect-empty").hidden = !empty;
   $("collect-candidates").hidden = empty;
@@ -758,7 +852,14 @@ function showView(recipe) {
   const ingredientRows = planIngredientRows(recipe, scale);
   renderViewIngredients(ingredientRows, recipe, scale);
   $("view-ingredients").hidden = ingredientRows.length === 0;
-  renderBody($("view-body"), recipe.body);
+  const viewBodies = recipe.bodies.map((text) => {
+    const div = document.createElement("div");
+    div.className = "view-body";
+    renderBody(div, text);
+    return div;
+  });
+  $("view-bodies").replaceChildren(...viewBodies);
+  $("view-bodies").hidden = viewBodies.length === 0;
   $("cooked-button").replaceChildren(cookedContent(recipe.cooked_count));
   $("cooked-button").setAttribute("aria-pressed", String(cookedPressed));
   const candidateLabel = "「" + recipe.name + "」を候補に追加";
@@ -777,16 +878,15 @@ function showEdit(recipe) {
   mode = "edit";
   clearErrors();
   const name = recipe ? recipe.name : "";
-  const body = recipe ? recipe.body : "";
   editTags = recipe ? recipe.tags.slice() : [];
   const servings = recipe ? recipe.servings : 0;
   $("edit-name").value = name;
   $("edit-servings").value = servings === 0 ? "" : String(servings);
-  $("edit-body").value = body;
   $("tag-input").value = "";
   renderEditTags();
   renderEditIngredients(recipe ? recipe.ingredients : []);
-  snapshot = { name, body, servings, tags: editTags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
+  renderEditBodies(recipe ? recipe.bodies : []);
+  snapshot = { name, bodies: meaningfulBodies(readBodyRows()), servings, tags: editTags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
   loadTagOptions();
   loadIngredientNameOptions();
   clearImageChange();
@@ -797,13 +897,14 @@ function showEdit(recipe) {
   $("edit-actions").hidden = false;
   viewMode.hidden = true;
   editMode.hidden = false;
+  fitAllBodyHeights();
   $("edit-name").focus();
 }
 
 function isDirty() {
   return (
     $("edit-name").value !== snapshot.name ||
-    $("edit-body").value !== snapshot.body ||
+    JSON.stringify(meaningfulBodies(readBodyRows())) !== JSON.stringify(snapshot.bodies) ||
     servingsValue() !== snapshot.servings ||
     editTags.join("\n") !== snapshot.tags.join("\n") ||
     $("tag-input").value.trim() !== "" ||
@@ -848,7 +949,7 @@ async function save(event) {
   if (busy) return;
   clearErrors();
   commitTagInput();
-  const body = { name: $("edit-name").value, body: $("edit-body").value, servings: servingsValue(), tags: editTags, ingredients: readIngredientRows() };
+  const body = { name: $("edit-name").value, bodies: readBodyRows(), servings: servingsValue(), tags: editTags, ingredients: readIngredientRows() };
   setBusy(true);
   let saved = null;
   try {
@@ -873,11 +974,12 @@ async function save(event) {
       current = saved;
       editTags = saved.tags.slice();
       $("edit-name").value = saved.name;
-      $("edit-body").value = saved.body;
       $("edit-servings").value = saved.servings === 0 ? "" : String(saved.servings);
       renderEditTags();
       renderEditIngredients(saved.ingredients);
-      snapshot = { name: saved.name, body: saved.body, servings: saved.servings, tags: saved.tags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
+      renderEditBodies(saved.bodies);
+      fitAllBodyHeights();
+      snapshot = { name: saved.name, bodies: meaningfulBodies(readBodyRows()), servings: saved.servings, tags: saved.tags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
     }
     showError(e.message);
   } finally {
@@ -1001,6 +1103,11 @@ $("add-tag-button").addEventListener("click", () => {
   $("tag-input").focus();
 });
 $("add-ingredient-button").addEventListener("click", addIngredientRow);
+$("add-body-button").addEventListener("click", addBodyRow);
+// 幅が変わると折り返しが変わるので、編集中は本文の高さを測り直す
+window.addEventListener("resize", () => {
+  if (mode === "edit") fitAllBodyHeights();
+});
 setupMainMenu($("extract-button"), $("extract-menu"));
 $("extract-servings-button").addEventListener("click", () => {
   $("extract-menu").close();

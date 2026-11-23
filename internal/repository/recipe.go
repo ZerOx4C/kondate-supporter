@@ -15,12 +15,14 @@ var ErrNotFound = errors.New("not found")
 // recipeColumns はmodel.Recipeの各フィールドに対応するSELECT/RETURNING列。
 // typeof(image)は列の型だけを見るので、画像の本体は読まない。
 // image_versionの後ろはタグ名のJSON配列(タグのid昇順、無ければ"[]")、
-// 末尾は材料のJSON配列(並び順どおり、無ければ"[]")で、scanRecipeが読む。
-const recipeColumns = `id, name, body, cooked_count, servings, typeof(image) = 'blob', image_version,
+// その後ろは材料のJSON配列(並び順どおり、無ければ"[]")、末尾は本文のJSON配列(並び順どおり、無ければ"[]")で、
+// scanRecipeが読む。
+const recipeColumns = `id, name, cooked_count, servings, typeof(image) = 'blob', image_version,
 	(SELECT json_group_array(t.name ORDER BY t.id) FROM recipe_tags rt JOIN tags t ON t.id = rt.tag_id WHERE rt.recipe_id = recipes.id),
 	(SELECT json_group_array(json_object('name', i.name, 'quantity', i.quantity, 'format', i.format,
 			'reference_quantity', i.reference_quantity, 'reference_format', i.reference_format) ORDER BY i.position)
-		FROM recipe_ingredients i WHERE i.recipe_id = recipes.id)`
+		FROM recipe_ingredients i WHERE i.recipe_id = recipes.id),
+	(SELECT json_group_array(b.text ORDER BY b.position) FROM recipe_bodies b WHERE b.recipe_id = recipes.id)`
 
 type RecipeRepository struct {
 	db *sql.DB
@@ -53,16 +55,19 @@ func (r *RecipeRepository) Get(ctx context.Context, id int64) (model.Recipe, err
 	return scanReturned(r.db.QueryRowContext(ctx, `SELECT `+recipeColumns+` FROM recipes WHERE id = ?`, id))
 }
 
-// Create はレシピ・タグ・材料を追加し、追加後のレシピを返す。
-func (r *RecipeRepository) Create(ctx context.Context, name, body string, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
+// Create はレシピ・本文・タグ・材料を追加し、追加後のレシピを返す。
+func (r *RecipeRepository) Create(ctx context.Context, name string, bodies []string, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
 	var rec model.Recipe
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO recipes (name, body, servings) VALUES (?, ?, ?)`, name, body, servings)
+		res, err := tx.ExecContext(ctx, `INSERT INTO recipes (name, servings) VALUES (?, ?)`, name, servings)
 		if err != nil {
 			return err
 		}
 		id, err := res.LastInsertId()
 		if err != nil {
+			return err
+		}
+		if err := replaceBodies(ctx, tx, id, bodies); err != nil {
 			return err
 		}
 		if err := replaceTags(ctx, tx, id, tags); err != nil {
@@ -83,12 +88,15 @@ func (r *RecipeRepository) Import(ctx context.Context, recs []model.Recipe) (int
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		for _, rec := range recs {
 			res, err := tx.ExecContext(ctx,
-				`INSERT INTO recipes (name, body, cooked_count) VALUES (?, ?, ?)`, rec.Name, rec.Body, rec.CookedCount)
+				`INSERT INTO recipes (name, cooked_count) VALUES (?, ?)`, rec.Name, rec.CookedCount)
 			if err != nil {
 				return err
 			}
 			id, err := res.LastInsertId()
 			if err != nil {
+				return err
+			}
+			if err := replaceBodies(ctx, tx, id, rec.Bodies); err != nil {
 				return err
 			}
 			if err := addTags(ctx, tx, id, rec.Tags); err != nil {
@@ -104,15 +112,18 @@ func (r *RecipeRepository) Import(ctx context.Context, recs []model.Recipe) (int
 }
 
 // Update は名前・本文・人数・タグ・材料を更新し、更新後のレシピを返す。cooked_countは変更しない。
-// タグと材料は丸ごと置き換える。存在しないidに付けると外部キー違反になるため、UPDATEを先に行う。
-func (r *RecipeRepository) Update(ctx context.Context, id int64, name, body string, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
+// 本文とタグと材料は丸ごと置き換える。存在しないidに付けると外部キー違反になるため、UPDATEを先に行う。
+func (r *RecipeRepository) Update(ctx context.Context, id int64, name string, bodies []string, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
 	var rec model.Recipe
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE recipes SET name = ?, body = ?, servings = ? WHERE id = ?`, name, body, servings, id)
+		res, err := tx.ExecContext(ctx, `UPDATE recipes SET name = ?, servings = ? WHERE id = ?`, name, servings, id)
 		if err != nil {
 			return err
 		}
 		if err := requireAffected(res); err != nil {
+			return err
+		}
+		if err := replaceBodies(ctx, tx, id, bodies); err != nil {
 			return err
 		}
 		if err := replaceTags(ctx, tx, id, tags); err != nil {
@@ -169,8 +180,11 @@ type rowScanner interface {
 // scanRecipe はrecipeColumnsの順に並んだ1行を読む。
 func scanRecipe(row rowScanner) (model.Recipe, error) {
 	var rec model.Recipe
-	var tags, ingredients string
-	if err := row.Scan(&rec.ID, &rec.Name, &rec.Body, &rec.CookedCount, &rec.Servings, &rec.HasImage, &rec.ImageVersion, &tags, &ingredients); err != nil {
+	var tags, ingredients, bodies string
+	if err := row.Scan(&rec.ID, &rec.Name, &rec.CookedCount, &rec.Servings, &rec.HasImage, &rec.ImageVersion, &tags, &ingredients, &bodies); err != nil {
+		return model.Recipe{}, err
+	}
+	if err := json.Unmarshal([]byte(bodies), &rec.Bodies); err != nil {
 		return model.Recipe{}, err
 	}
 	if err := json.Unmarshal([]byte(tags), &rec.Tags); err != nil {
@@ -261,6 +275,20 @@ func replaceTags(ctx context.Context, tx *sql.Tx, recipeID int64, names []string
 		return err
 	}
 	return deleteUnusedTags(ctx, tx)
+}
+
+// replaceBodies はレシピの本文をbodiesに置き換える。全部消して、並び順を表すpositionを0から振って入れ直す。
+func replaceBodies(ctx context.Context, tx *sql.Tx, recipeID int64, bodies []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recipe_bodies WHERE recipe_id = ?`, recipeID); err != nil {
+		return err
+	}
+	for i, text := range bodies {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO recipe_bodies (recipe_id, position, text) VALUES (?, ?, ?)`, recipeID, i, text); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // replaceIngredients はレシピの材料をingsに置き換える。全部消して、並び順を表すpositionを0から振って入れ直す。

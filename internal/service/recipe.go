@@ -111,7 +111,7 @@ func (s *RecipeService) Get(ctx context.Context, id int64) (model.Recipe, error)
 	return rec, convertErr(err)
 }
 
-func (s *RecipeService) Create(ctx context.Context, name, body string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+func (s *RecipeService) Create(ctx context.Context, name string, bodies []string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
@@ -123,10 +123,10 @@ func (s *RecipeService) Create(ctx context.Context, name, body string, servings 
 	if err != nil {
 		return model.Recipe{}, err
 	}
-	return s.repo.Create(ctx, name, body, servings, normalizeTags(tags), ings)
+	return s.repo.Create(ctx, name, normalizeBodies(bodies), servings, normalizeTags(tags), ings)
 }
 
-func (s *RecipeService) Update(ctx context.Context, id int64, name, body string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodies []string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
@@ -138,7 +138,7 @@ func (s *RecipeService) Update(ctx context.Context, id int64, name, body string,
 	if err != nil {
 		return model.Recipe{}, err
 	}
-	rec, err := s.repo.Update(ctx, id, name, body, servings, normalizeTags(tags), ings)
+	rec, err := s.repo.Update(ctx, id, name, normalizeBodies(bodies), servings, normalizeTags(tags), ings)
 	return rec, convertErr(err)
 }
 
@@ -154,6 +154,7 @@ func (s *RecipeService) Import(ctx context.Context, items []ImportItem) (int, er
 		rec := item.Recipe
 		rec.Name = strings.TrimSpace(rec.Name)
 		rec.Tags = normalizeTags(rec.Tags)
+		rec.Bodies = normalizeBodies(rec.Bodies)
 		switch {
 		case item.Err != nil:
 			bad = append(bad, ImportItemError{Index: i + 1, Err: item.Err})
@@ -179,6 +180,17 @@ func (s *RecipeService) ListTags(ctx context.Context) ([]string, error) {
 // 同じレシピでは並び順)に重複なしで返す。
 func (s *RecipeService) ListIngredientNames(ctx context.Context) ([]string, error) {
 	return s.repo.ListIngredientNames(ctx)
+}
+
+// normalizeBodies は前後の空白を除くと空になる本文を捨てる。残す本文は書かれたまま(空白を除かずに)返す。
+func normalizeBodies(bodies []string) []string {
+	out := make([]string, 0, len(bodies))
+	for _, b := range bodies {
+		if strings.TrimSpace(b) != "" {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // normalizeTags はタグ名の前後の空白を除き、空を捨て、完全一致の重複を最初の1つにまとめる。

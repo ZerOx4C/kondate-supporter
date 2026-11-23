@@ -30,7 +30,7 @@ const SORT_ORDERS = {
 // 複数の値は改行でつなぐ。語は空白を含まないので、語ごとにどれか1つに含まれていれば一致になる
 const SEARCH_SCOPES = {
   name: { label: "名前で探す", text: (r) => r.name },
-  body: { label: "名前と本文で探す", text: (r) => r.name + "\n" + r.body },
+  body: { label: "名前と本文で探す", text: (r) => r.name + "\n" + r.bodies.join("\n") },
   tag: { label: "タグで探す", text: (r) => FILTERS.tag.values(r).join("\n") },
   ingredient: { label: "材料名で探す", text: (r) => FILTERS.ingredient.values(r).join("\n") },
 };
