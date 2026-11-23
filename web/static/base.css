@@ -70,8 +70,9 @@ textarea { resize: vertical; }
 .menu button, .menu a.button { width: 100%; justify-content: flex-start; border: none; border-radius: 0; white-space: nowrap; }
 .amount-table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
 .amount-table td { padding: 0.4rem 0; vertical-align: top; }
-.amount-table td:first-child { overflow-wrap: anywhere; }
+.amount-table td:first-child { overflow-wrap: anywhere; padding-left: 0.3rem; }
 .amount-table td:nth-child(2) { text-align: right; padding-left: 1rem; overflow-wrap: break-word; }
+.amount-table td:last-child { padding-right: 0.3rem; }
 .amount-table tr + tr td { border-top: 1px solid #ddd; }
 .error { color: #c00; }
 .error:empty { display: none; }
