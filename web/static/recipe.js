@@ -122,11 +122,11 @@ function removeImage() {
 }
 
 const pasteArea = $("paste-area");
-// 欄の本来の中身(文言と案内)。中身が変えられたときに戻すため控えておく
+// 欄の本来の中身(文言と案内)。中身が変えられたときに戻すため、また本文の画像欄にも同じ中身を入れるため控えておく
 const pasteAreaContent = Array.from(pasteArea.childNodes, (n) => n.cloneNode(true));
 
-function resetPasteArea() {
-  pasteArea.replaceChildren(...pasteAreaContent.map((n) => n.cloneNode(true)));
+function resetPasteArea(area) {
+  area.replaceChildren(...pasteAreaContent.map((n) => n.cloneNode(true)));
 }
 
 // 貼り付けられたクリップボードから最初の画像ファイルを取り出す(レシピの画像欄と本文の画像欄で共用)。
@@ -525,7 +525,7 @@ function relabelRows(list) {
   else updateIngredientLabels();
 }
 
-// 本文の画像欄。画像があればプレビューと「画像を外す」、無ければ貼り付け欄と「画像を選ぶ」(どちらもアイコンだけ)
+// 本文の画像欄。画像があればプレビューと「画像を外す」、無ければ貼り付け欄と「画像を選ぶ」(レシピの画像欄と同じ中身。枠の幅が足りないときは案内・「画像なし」・ボタンの文字の順に省き、最も狭いときはアイコンだけ。省くのはCSS)
 function createBodyImageCell(li) {
   const cell = document.createElement("div");
   cell.className = "body-image";
@@ -555,11 +555,12 @@ function createBodyImageCell(li) {
     if (file) setPendingBodyImage(li, file);
   });
   paste.addEventListener("beforeinput", (e) => e.preventDefault());
-  paste.addEventListener("input", () => paste.replaceChildren());
+  paste.addEventListener("input", () => resetPasteArea(paste));
+  resetPasteArea(paste);
   const pick = document.createElement("button");
   pick.type = "button";
   pick.className = "icon-only body-image-pick";
-  pick.innerHTML = '<i class="ti ti-photo" aria-hidden="true"></i>';
+  pick.innerHTML = '<i class="ti ti-photo" aria-hidden="true"></i><span class="body-image-pick-text">画像を選ぶ</span>';
   pick.addEventListener("click", () => {
     bodyImageTarget = li;
     $("body-image-input").click();
@@ -1324,7 +1325,7 @@ pasteArea.addEventListener("paste", onPaste);
 // キー入力・削除・ドロップなどで欄の中身を変えさせない
 pasteArea.addEventListener("beforeinput", (e) => e.preventDefault());
 // 止められない入力(IMEの変換など)で変わってしまったら元に戻す
-pasteArea.addEventListener("input", resetPasteArea);
+pasteArea.addEventListener("input", () => resetPasteArea(pasteArea));
 
 $("confirm-ok").addEventListener("click", () => confirmDialog.close("ok"));
 $("confirm-cancel").addEventListener("click", () => confirmDialog.close("cancel"));
