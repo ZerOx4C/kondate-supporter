@@ -21,6 +21,9 @@ var (
 
 	ErrImageNotFound = errors.New("画像が見つかりません")
 
+	ErrBodiesInvalid = errors.New("リクエストの形式が不正です")
+	ErrBodyNotFound  = errors.New("本文が見つかりません")
+
 	ErrImportEmpty        = errors.New("取り込むレシピがありません")
 	ErrCookedCountInvalid = errors.New("作った回数は0以上の整数にしてください")
 
@@ -111,7 +114,8 @@ func (s *RecipeService) Get(ctx context.Context, id int64) (model.Recipe, error)
 	return rec, convertErr(err)
 }
 
-func (s *RecipeService) Create(ctx context.Context, name string, bodies []string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+// Create の本文にidがあれば不正(新しいレシピには残す本文が無い)。
+func (s *RecipeService) Create(ctx context.Context, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
@@ -123,10 +127,14 @@ func (s *RecipeService) Create(ctx context.Context, name string, bodies []string
 	if err != nil {
 		return model.Recipe{}, err
 	}
-	return s.repo.Create(ctx, name, normalizeBodies(bodies), servings, normalizeTags(tags), ings)
+	if err := checkBodies(bodies); err != nil {
+		return model.Recipe{}, err
+	}
+	rec, err := s.repo.Create(ctx, name, bodies, servings, normalizeTags(tags), ings)
+	return rec, convertBodiesErr(err)
 }
 
-func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodies []string, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
@@ -138,8 +146,65 @@ func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodie
 	if err != nil {
 		return model.Recipe{}, err
 	}
-	rec, err := s.repo.Update(ctx, id, name, normalizeBodies(bodies), servings, normalizeTags(tags), ings)
-	return rec, convertErr(err)
+	if err := checkBodies(bodies); err != nil {
+		return model.Recipe{}, err
+	}
+	rec, err := s.repo.Update(ctx, id, name, bodies, servings, normalizeTags(tags), ings)
+	return rec, convertErr(convertBodiesErr(err))
+}
+
+// checkBodies は本文のidが1以上で重複していないことを確かめる。文は空でも捨てずに書かれたまま保存する。
+func checkBodies(bodies []model.BodyInput) error {
+	seen := make(map[int64]bool, len(bodies))
+	for _, b := range bodies {
+		if b.ID == nil {
+			continue
+		}
+		if *b.ID < 1 || seen[*b.ID] {
+			return ErrBodiesInvalid
+		}
+		seen[*b.ID] = true
+	}
+	return nil
+}
+
+// convertBodiesErr はrepositoryのErrBodyUnknownをErrBodiesInvalidに置き換える。
+// Createではidを持つ本文は存在しないので、idを送ればここに当たる。
+func convertBodiesErr(err error) error {
+	if errors.Is(err, repository.ErrBodyUnknown) {
+		return ErrBodiesInvalid
+	}
+	return err
+}
+
+func (s *RecipeService) SetBodyImage(ctx context.Context, recipeID, bodyID int64, data []byte) (model.Recipe, error) {
+	rec, err := s.repo.SetBodyImage(ctx, recipeID, bodyID, data)
+	return rec, convertBodyErr(err)
+}
+
+func (s *RecipeService) DeleteBodyImage(ctx context.Context, recipeID, bodyID int64) (model.Recipe, error) {
+	rec, err := s.repo.DeleteBodyImage(ctx, recipeID, bodyID)
+	return rec, convertBodyErr(err)
+}
+
+// GetBodyImage は本文の画像のバイト列を返す。画像が無ければErrImageNotFoundを返す。
+func (s *RecipeService) GetBodyImage(ctx context.Context, recipeID, bodyID int64) ([]byte, error) {
+	data, err := s.repo.GetBodyImage(ctx, recipeID, bodyID)
+	if err != nil {
+		return nil, convertBodyErr(err)
+	}
+	if len(data) == 0 {
+		return nil, ErrImageNotFound
+	}
+	return data, nil
+}
+
+// convertBodyErr はrepositoryのErrNotFoundをErrBodyNotFoundに置き換える。
+func convertBodyErr(err error) error {
+	if errors.Is(err, repository.ErrNotFound) {
+		return ErrBodyNotFound
+	}
+	return err
 }
 
 // Import は全件を検査してから、配列の順に1つのトランザクションで登録する。
@@ -182,11 +247,12 @@ func (s *RecipeService) ListIngredientNames(ctx context.Context) ([]string, erro
 	return s.repo.ListIngredientNames(ctx)
 }
 
-// normalizeBodies は前後の空白を除くと空になる本文を捨てる。残す本文は書かれたまま(空白を除かずに)返す。
-func normalizeBodies(bodies []string) []string {
-	out := make([]string, 0, len(bodies))
+// normalizeBodies は取り込み専用。前後の空白を除くと空になる本文を捨てる。残す本文は書かれたまま(空白を除かずに)返す。
+// レシピの保存(POST/PUT)では、画像だけの本文を残すため空でも捨てない。
+func normalizeBodies(bodies []model.Body) []model.Body {
+	out := make([]model.Body, 0, len(bodies))
 	for _, b := range bodies {
-		if strings.TrimSpace(b) != "" {
+		if strings.TrimSpace(b.Text) != "" {
 			out = append(out, b)
 		}
 	}

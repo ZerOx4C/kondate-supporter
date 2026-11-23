@@ -129,20 +129,80 @@ function resetPasteArea() {
   pasteArea.replaceChildren(...pasteAreaContent.map((n) => n.cloneNode(true)));
 }
 
-// 貼り付けられたクリップボードから最初の画像ファイルを取り出し、「画像を選ぶ」と同じ処理に渡す
-function onPaste(e) {
+// 貼り付けられたクリップボードから最初の画像ファイルを取り出す(レシピの画像欄と本文の画像欄で共用)。
+// 画像が無ければ知らせてnullを返す
+function clipboardImageFile(e) {
   e.preventDefault();
-  if (busy) return;
+  if (busy) return null;
   const item = Array.from(e.clipboardData ? e.clipboardData.items : [])
     .find((i) => i.kind === "file" && i.type.startsWith("image/"));
   const file = item ? item.getAsFile() : null;
   if (!file) {
     clearErrors();
     showError("画像が見つかりませんでした");
-    return;
+    return null;
   }
-  setPendingImage(file);
+  return file;
 }
+
+function onPaste(e) {
+  const file = clipboardImageFile(e);
+  if (file) setPendingImage(file);
+}
+
+// 本文の画像の状態。行(li)ごとに、saved=保存済みの画像URLかnull、change=null(変更なし)/{blob,url}(新しい画像)/"remove"(外す)
+const bodyImages = new WeakMap();
+
+function bodyRowList() {
+  return Array.from($("edit-bodies").children);
+}
+
+function clearBodyChange(li) {
+  const s = bodyImages.get(li);
+  if (s.change && s.change !== "remove") URL.revokeObjectURL(s.change.url);
+  s.change = null;
+}
+
+function clearBodyChanges() {
+  for (const li of bodyRowList()) clearBodyChange(li);
+}
+
+function renderBodyImage(li) {
+  const s = bodyImages.get(li);
+  let src = "";
+  if (s.change && s.change !== "remove") src = s.change.url;
+  else if (!s.change && s.saved) src = s.saved;
+  const img = li.querySelector(".body-image-box img");
+  if (src) img.src = src;
+  else img.removeAttribute("src");
+  li.querySelector(".body-image-preview").hidden = !src;
+  li.querySelector(".body-image-empty").hidden = !!src;
+}
+
+async function setPendingBodyImage(li, file) {
+  if (busy || !li.isConnected) return;
+  clearErrors();
+  setBusy(true);
+  try {
+    const blob = await toJpeg(file);
+    clearBodyChange(li);
+    bodyImages.get(li).change = { blob, url: URL.createObjectURL(blob) };
+    renderBodyImage(li);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function removeBodyImage(li) {
+  const s = bodyImages.get(li);
+  clearBodyChange(li);
+  if (s.saved) s.change = "remove";
+  renderBodyImage(li);
+}
+
+let bodyImageTarget = null; // 「画像を選ぶ」を押した本文の行
 
 // 本文中のURL。http:// か https:// から、空白やASCII以外の文字の手前まで
 const URL_PATTERN = /https?:\/\/[!-~]+/g;
@@ -463,10 +523,58 @@ function relabelRows(list) {
   else updateIngredientLabels();
 }
 
-// 本文の行。掴む部分・本文の欄・外すボタンを材料の行と同じパネルに並べる
-function createBodyRow(text) {
+// 本文の画像欄。画像があればプレビューと「画像を外す」、無ければ貼り付け欄と「画像を選ぶ」(どちらもアイコンだけ)
+function createBodyImageCell(li) {
+  const cell = document.createElement("div");
+  cell.className = "body-image";
+  const box = document.createElement("div");
+  box.className = "body-image-box";
+  const preview = document.createElement("div");
+  preview.className = "body-image-preview";
+  const img = document.createElement("img");
+  img.className = "recipe-image";
+  img.alt = "";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-only body-image-remove";
+  remove.innerHTML = '<i class="ti ti-photo-off" aria-hidden="true"></i>';
+  remove.addEventListener("click", () => removeBodyImage(li));
+  preview.append(img, remove);
+  const empty = document.createElement("div");
+  empty.className = "body-image-empty";
+  const paste = document.createElement("div");
+  paste.className = "paste-area";
+  paste.contentEditable = "true";
+  paste.setAttribute("inputmode", "none");
+  paste.spellcheck = false;
+  paste.setAttribute("role", "textbox");
+  paste.addEventListener("paste", (e) => {
+    const file = clipboardImageFile(e);
+    if (file) setPendingBodyImage(li, file);
+  });
+  paste.addEventListener("beforeinput", (e) => e.preventDefault());
+  paste.addEventListener("input", () => paste.replaceChildren());
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "icon-only body-image-pick";
+  pick.innerHTML = '<i class="ti ti-photo" aria-hidden="true"></i>';
+  pick.addEventListener("click", () => {
+    bodyImageTarget = li;
+    $("body-image-input").click();
+  });
+  empty.append(paste, pick);
+  box.append(preview, empty);
+  cell.append(box);
+  return cell;
+}
+
+// 本文の行。掴む部分・画像欄・本文の欄・外すボタンを材料の行と同じパネルに並べる。bodyは{id,text,image_url}かnull
+function createBodyRow(body) {
+  const text = body ? body.text : "";
   const li = document.createElement("li");
   li.className = "ingredient-row";
+  if (body) li.dataset.bodyId = String(body.id);
+  bodyImages.set(li, { saved: body ? body.image_url : null, change: null });
   const handle = document.createElement("button");
   handle.type = "button";
   handle.className = "icon-only ingredient-handle";
@@ -485,7 +593,8 @@ function createBodyRow(text) {
   button.className = "icon-only ingredient-remove";
   button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
   button.addEventListener("click", () => removeBodyRow(li));
-  li.append(handle, textarea, button);
+  li.append(handle, createBodyImageCell(li), textarea, button);
+  renderBodyImage(li);
   return li;
 }
 
@@ -500,8 +609,9 @@ function fitAllBodyHeights() {
 }
 
 function renderEditBodies(bodies) {
+  clearBodyChanges();
   const rows = bodies.map(createBodyRow);
-  if (rows.length === 0) rows.push(createBodyRow(""));
+  if (rows.length === 0) rows.push(createBodyRow(null));
   $("edit-bodies").replaceChildren(...rows);
   updateBodyLabels();
 }
@@ -510,17 +620,21 @@ function renderEditBodies(bodies) {
 function updateBodyLabels() {
   Array.from($("edit-bodies").children).forEach((li, index) => {
     const n = index + 1;
-    const fields = [[".ingredient-remove", n + "件目の本文を外す"], [".ingredient-handle", n + "件目の本文を動かす"], [".body-text", n + "件目の本文"]];
+    const fields = [
+      [".ingredient-remove", n + "件目の本文を外す"], [".ingredient-handle", n + "件目の本文を動かす"], [".body-text", n + "件目の本文"],
+      [".body-image-pick", n + "件目の本文の画像を選ぶ"], [".body-image-remove", n + "件目の本文の画像を外す"],
+      [".paste-area", n + "件目の本文の画像をここに貼り付け"],
+    ];
     for (const [selector, label] of fields) {
       const el = li.querySelector(selector);
       el.setAttribute("aria-label", label);
-      if (selector !== ".body-text") el.title = label;
+      if (selector !== ".body-text" && selector !== ".paste-area") el.title = label;
     }
   });
 }
 
 function addBodyRow() {
-  const li = createBodyRow("");
+  const li = createBodyRow(null);
   $("edit-bodies").append(li);
   updateBodyLabels();
   const ta = li.querySelector(".body-text");
@@ -528,27 +642,42 @@ function addBodyRow() {
   ta.focus();
 }
 
-// 中身のある本文だけ確認する。外した行のあとのフォーカスは材料の行と同じ
+// 文か画像のある本文だけ確認する。外した行のあとのフォーカスは材料の行と同じ
 async function removeBodyRow(li) {
   if (busy) return;
-  if (li.querySelector(".body-text").value.trim() !== "" && !(await confirmAction("この本文を外しますか？", "外す"))) return;
+  if (li.querySelector(".body-text").value.trim() !== "" || bodyHasImage(li)) {
+    if (!(await confirmAction("この本文を外しますか？", "外す"))) return;
+  }
   const list = $("edit-bodies");
   const index = Array.from(list.children).indexOf(li);
   if (index < 0) return;
+  clearBodyChange(li);
   li.remove();
   updateBodyLabels();
   const next = list.children[Math.min(index, list.children.length - 1)];
   (next ? next.querySelector(".ingredient-remove") : $("add-body-button")).focus();
 }
 
-// 画面の順の本文。空の行も含める(サーバーが捨てる)
-function readBodyRows() {
-  return Array.from($("edit-bodies").querySelectorAll(".body-text"), (ta) => ta.value);
+// 変更を反映した後の画像の有無(新しい画像があれば有り、外すなら無し、変更なしなら保存済みのとおり)
+function bodyHasImage(li) {
+  const s = bodyImages.get(li);
+  if (s.change === "remove") return false;
+  return s.change ? true : s.saved !== null;
 }
 
-// 空の本文は保存で捨てられるので、未保存の変更の判定からは除く
-function meaningfulBodies(rows) {
-  return rows.filter((t) => t.trim() !== "");
+// 画面の順の本文。空の行も含める
+function readBodyRows() {
+  return bodyRowList().map((li) => ({
+    li,
+    id: li.dataset.bodyId ? Number(li.dataset.bodyId) : null,
+    text: li.querySelector(".body-text").value,
+    hasImage: bodyHasImage(li),
+  }));
+}
+
+// 送る本文。文も画像も無い行は送らない(サーバーでは行ごと消える)ので、未保存の変更の判定からも除く
+function sentBodies(rows) {
+  return rows.filter((r) => r.text.trim() !== "" || r.hasImage).map((r) => ({ id: r.id, text: r.text }));
 }
 
 // 掴む部分のドラッグ。掴んだ行はtransformで指に付けて動かし、DOMの順は離したときに1回だけ入れ替える
@@ -794,7 +923,7 @@ let collectCandidates = [];
 
 function openCollectDialog() {
   if (busy) return;
-  collectCandidates = collectIngredientCandidates(readBodyRows().join("\n"));
+  collectCandidates = collectIngredientCandidates(readBodyRows().map((r) => r.text).join("\n"));
   const empty = collectCandidates.length === 0;
   $("collect-empty").hidden = !empty;
   $("collect-candidates").hidden = empty;
@@ -852,10 +981,24 @@ function showView(recipe) {
   const ingredientRows = planIngredientRows(recipe, scale);
   renderViewIngredients(ingredientRows, recipe, scale);
   $("view-ingredients").hidden = ingredientRows.length === 0;
-  const viewBodies = recipe.bodies.map((text) => {
+  // 文も画像も無い本文は出さない。画像のある本文は左に小さな正方形の画像を出す
+  const viewBodies = recipe.bodies.filter((b) => b.text.trim() !== "" || b.image_url).map((b) => {
     const div = document.createElement("div");
     div.className = "view-body";
-    renderBody(div, text);
+    if (b.image_url) {
+      div.classList.add("has-image");
+      const img = document.createElement("img");
+      img.className = "view-body-image";
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = b.image_url;
+      const text = document.createElement("div");
+      text.className = "view-body-text";
+      renderBody(text, b.text);
+      div.append(img, text);
+    } else {
+      renderBody(div, b.text);
+    }
     return div;
   });
   $("view-bodies").replaceChildren(...viewBodies);
@@ -886,7 +1029,7 @@ function showEdit(recipe) {
   renderEditTags();
   renderEditIngredients(recipe ? recipe.ingredients : []);
   renderEditBodies(recipe ? recipe.bodies : []);
-  snapshot = { name, bodies: meaningfulBodies(readBodyRows()), servings, tags: editTags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
+  snapshot = { name, bodies: sentBodies(readBodyRows()), servings, tags: editTags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
   loadTagOptions();
   loadIngredientNameOptions();
   clearImageChange();
@@ -904,7 +1047,8 @@ function showEdit(recipe) {
 function isDirty() {
   return (
     $("edit-name").value !== snapshot.name ||
-    JSON.stringify(meaningfulBodies(readBodyRows())) !== JSON.stringify(snapshot.bodies) ||
+    JSON.stringify(sentBodies(readBodyRows())) !== JSON.stringify(snapshot.bodies) ||
+    bodyRowList().some((li) => bodyImages.get(li).change !== null) ||
     servingsValue() !== snapshot.servings ||
     editTags.join("\n") !== snapshot.tags.join("\n") ||
     $("tag-input").value.trim() !== "" ||
@@ -918,6 +1062,7 @@ async function requestCancel() {
   if (busy) return;
   if (isDirty() && !(await confirmAction("変更を破棄しますか？", "破棄する"))) return;
   clearImageChange();
+  clearBodyChanges();
   if (current) {
     showView(current);
   } else {
@@ -949,9 +1094,16 @@ async function save(event) {
   if (busy) return;
   clearErrors();
   commitTagInput();
-  const body = { name: $("edit-name").value, bodies: readBodyRows(), servings: servingsValue(), tags: editTags, ingredients: readIngredientRows() };
+  // 文も画像も無い行は送らない。送った行と応答の本文は同じ順・同じ数なので、位置で行にidを結び付ける
+  const rows = readBodyRows();
+  const sent = rows.filter((r) => r.text.trim() !== "" || r.hasImage);
+  const body = {
+    name: $("edit-name").value, bodies: sent.map((r) => ({ id: r.id, text: r.text })),
+    servings: servingsValue(), tags: editTags, ingredients: readIngredientRows(),
+  };
   setBusy(true);
   let saved = null;
+  let result = null;
   try {
     if (current) {
       saved = await api("PUT", "/api/recipes/" + current.id, body);
@@ -960,26 +1112,58 @@ async function save(event) {
       // 画像の保存で失敗しても、再読み込みで同じレシピを開けるようにする
       history.replaceState(history.state, "", "recipe.html?id=" + saved.id);
     }
-    let result = saved;
+    result = saved;
+    sent.forEach((r, i) => {
+      r.li.dataset.bodyId = String(saved.bodies[i].id);
+      bodyImages.get(r.li).saved = saved.bodies[i].image_url;
+    });
+    // 本文の画像は画面の順に1件ずつ送る
+    for (const r of sent) {
+      const s = bodyImages.get(r.li);
+      if (!s.change) continue;
+      const url = "/api/recipes/" + saved.id + "/bodies/" + r.li.dataset.bodyId + "/image";
+      result = s.change === "remove" ? await api("DELETE", url) : await api("PUT", url, s.change.blob);
+      clearBodyChange(r.li);
+      const done = result.bodies.find((b) => String(b.id) === r.li.dataset.bodyId);
+      s.saved = done ? done.image_url : null;
+    }
     if (imageChange === "remove") {
       result = await api("DELETE", "/api/recipes/" + saved.id + "/image");
     } else if (imageChange) {
       result = await api("PUT", "/api/recipes/" + saved.id + "/image", imageChange.blob);
     }
     clearImageChange();
+    clearBodyChanges();
     showView(result);
   } catch (e) {
     if (saved) {
-      // 名前と本文は保存済み。画像の変更を残したまま編集フォームにとどまる
-      current = saved;
-      editTags = saved.tags.slice();
-      $("edit-name").value = saved.name;
-      $("edit-servings").value = saved.servings === 0 ? "" : String(saved.servings);
+      // 名前と本文は保存済み。画像の変更を残したまま編集フォームにとどまる。
+      // 残った本文の画像の変更は、描き直す間だけ本文のidで控える
+      const latest = result ?? saved;
+      const kept = new Map();
+      for (const li of bodyRowList()) {
+        const s = bodyImages.get(li);
+        if (s.change && li.dataset.bodyId) {
+          kept.set(li.dataset.bodyId, s.change);
+          s.change = null;
+        }
+      }
+      current = latest;
+      editTags = latest.tags.slice();
+      $("edit-name").value = latest.name;
+      $("edit-servings").value = latest.servings === 0 ? "" : String(latest.servings);
       renderEditTags();
-      renderEditIngredients(saved.ingredients);
-      renderEditBodies(saved.bodies);
+      renderEditIngredients(latest.ingredients);
+      renderEditBodies(latest.bodies);
+      for (const li of bodyRowList()) {
+        const change = kept.get(li.dataset.bodyId);
+        if (change) {
+          bodyImages.get(li).change = change;
+          renderBodyImage(li);
+        }
+      }
       fitAllBodyHeights();
-      snapshot = { name: saved.name, bodies: meaningfulBodies(readBodyRows()), servings: saved.servings, tags: saved.tags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
+      snapshot = { name: latest.name, bodies: sentBodies(readBodyRows()), servings: latest.servings, tags: latest.tags.slice(), ingredients: meaningfulIngredients(readIngredientRows()) };
     }
     showError(e.message);
   } finally {
@@ -1098,6 +1282,11 @@ $("image-input").addEventListener("change", (e) => {
   if (file) setPendingImage(file);
 });
 $("remove-image-button").addEventListener("click", removeImage);
+$("body-image-input").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file && bodyImageTarget) setPendingBodyImage(bodyImageTarget, file);
+});
 $("add-tag-button").addEventListener("click", () => {
   commitTagInput();
   $("tag-input").focus();

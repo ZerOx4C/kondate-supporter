@@ -26,13 +26,31 @@ func NewRecipeHandler(svc *service.RecipeService) *RecipeHandler {
 type recipeRequest struct {
 	Name string `json:"name"`
 	// Bodiesは無い・nullのときは空として扱い、本文を全部外す。
-	Bodies []string `json:"bodies"`
+	Bodies []*bodyRequest `json:"bodies"`
 	// Servingsは整数のリテラルだけを受け付けるため、生のまま受けて自分で読む。無い・nullのときは0。
 	Servings json.RawMessage `json:"servings"`
 	// Tagsは無い・nullのときは空として扱い、タグを全部外す。
 	Tags []string `json:"tags"`
 	// Ingredientsも無い・nullのときは空として扱い、材料を全部外す。
 	Ingredients []ingredientRequest `json:"ingredients"`
+}
+
+// bodyRequest は本文1件のJSON。idは無い・nullなら新しい本文。textは必須。
+type bodyRequest struct {
+	ID   *int64  `json:"id"`
+	Text *string `json:"text"`
+}
+
+// bodyInputs は本文のJSONを保存する形に変える。nullの要素やtextの無い要素があればfalseを返す。
+func bodyInputs(reqs []*bodyRequest) ([]model.BodyInput, bool) {
+	out := make([]model.BodyInput, len(reqs))
+	for i, b := range reqs {
+		if b == nil || b.Text == nil {
+			return nil, false
+		}
+		out[i] = model.BodyInput{ID: b.ID, Text: *b.Text}
+	}
+	return out, true
 }
 
 // ingredientRequest は材料1行のJSON。amountは量の文字列、reference_amountは参考量の文字列(無い・nullなら空)。
@@ -68,16 +86,31 @@ const maxImportSize = 5 << 20
 const maxImageSize = 2 << 20
 
 // recipeResponse はレシピのJSON応答。画像のURLはルーティングを知るhandlerで組み立てる。
+// 埋め込んだRecipeのbodiesは、浅い階層のBodiesで上書きする(image_urlを足すため)。
 type recipeResponse struct {
 	model.Recipe
+	Bodies   []bodyResponse `json:"bodies"`
+	ImageURL *string        `json:"image_url"`
+}
+
+type bodyResponse struct {
+	ID       int64   `json:"id"`
+	Text     string  `json:"text"`
 	ImageURL *string `json:"image_url"`
 }
 
 func toRecipeResponse(rec model.Recipe) recipeResponse {
-	res := recipeResponse{Recipe: rec}
+	res := recipeResponse{Recipe: rec, Bodies: make([]bodyResponse, len(rec.Bodies))}
 	if rec.HasImage {
 		url := fmt.Sprintf("/api/recipes/%d/image?v=%d", rec.ID, rec.ImageVersion)
 		res.ImageURL = &url
+	}
+	for i, b := range rec.Bodies {
+		res.Bodies[i] = bodyResponse{ID: b.ID, Text: b.Text}
+		if b.HasImage {
+			url := fmt.Sprintf("/api/recipes/%d/bodies/%d/image?v=%d", rec.ID, b.ID, b.ImageVersion)
+			res.Bodies[i].ImageURL = &url
+		}
 	}
 	return res
 }
@@ -118,7 +151,12 @@ func (h *RecipeHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Create(r.Context(), req.Name, req.Bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
+	bodies, ok := bodyInputs(req.Bodies)
+	if !ok {
+		writeServiceError(w, service.ErrBodiesInvalid)
+		return
+	}
+	rec, err := h.svc.Create(r.Context(), req.Name, bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -140,7 +178,12 @@ func (h *RecipeHandler) Update(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
 	}
-	rec, err := h.svc.Update(r.Context(), id, req.Name, req.Bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
+	bodies, ok := bodyInputs(req.Bodies)
+	if !ok {
+		writeServiceError(w, service.ErrBodiesInvalid)
+		return
+	}
+	rec, err := h.svc.Update(r.Context(), id, req.Name, bodies, servings, req.Tags, ingredientInputs(req.Ingredients))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -185,7 +228,7 @@ func decodeImportItem(raw json.RawMessage) service.ImportItem {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return service.ImportItem{Err: errImportItemFormat}
 	}
-	item := service.ImportItem{Recipe: model.Recipe{Name: req.Title, Bodies: []string{req.Body}, Tags: req.Tags}}
+	item := service.ImportItem{Recipe: model.Recipe{Name: req.Title, Bodies: []model.Body{{Text: req.Body}}, Tags: req.Tags}}
 	n, err := parseIntLiteral(req.CookedCount)
 	if err != nil {
 		item.Err = service.ErrCookedCountInvalid
@@ -261,18 +304,8 @@ func (h *RecipeHandler) PutImage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImageSize))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusBadRequest, "画像が大きすぎます")
-		} else {
-			writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
-		}
-		return
-	}
-	if http.DetectContentType(data) != "image/jpeg" {
-		writeError(w, http.StatusBadRequest, "JPEG画像を送ってください")
+	data, ok := readJPEG(w, r)
+	if !ok {
 		return
 	}
 	rec, err := h.svc.SetImage(r.Context(), id, data)
@@ -281,6 +314,92 @@ func (h *RecipeHandler) PutImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toRecipeResponse(rec))
+}
+
+// readJPEG はリクエストボディをJPEGとして読む。大きすぎる・JPEGでないときはエラー応答を書いてfalseを返す。
+func readJPEG(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImageSize))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusBadRequest, "画像が大きすぎます")
+		} else {
+			writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
+		}
+		return nil, false
+	}
+	if http.DetectContentType(data) != "image/jpeg" {
+		writeError(w, http.StatusBadRequest, "JPEG画像を送ってください")
+		return nil, false
+	}
+	return data, true
+}
+
+// PutBodyImage はリクエストボディのJPEGを本文の画像として保存する。
+func (h *RecipeHandler) PutBodyImage(w http.ResponseWriter, r *http.Request) {
+	id, bodyID, ok := parseBodyIDs(w, r)
+	if !ok {
+		return
+	}
+	data, ok := readJPEG(w, r)
+	if !ok {
+		return
+	}
+	rec, err := h.svc.SetBodyImage(r.Context(), id, bodyID, data)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRecipeResponse(rec))
+}
+
+func (h *RecipeHandler) DeleteBodyImage(w http.ResponseWriter, r *http.Request) {
+	id, bodyID, ok := parseBodyIDs(w, r)
+	if !ok {
+		return
+	}
+	rec, err := h.svc.DeleteBodyImage(r.Context(), id, bodyID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRecipeResponse(rec))
+}
+
+// GetBodyImage は本文の画像のバイト列を返す。URLの?v=はブラウザのキャッシュ切り替え用で、値は見ない。
+func (h *RecipeHandler) GetBodyImage(w http.ResponseWriter, r *http.Request) {
+	id, bodyID, ok := parseBodyIDs(w, r)
+	if !ok {
+		return
+	}
+	data, err := h.svc.GetBodyImage(r.Context(), id, bodyID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeImage(w, data)
+}
+
+// parseBodyIDs はパスの{id}と{body_id}を読む。
+func parseBodyIDs(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return 0, 0, false
+	}
+	bodyID, err := strconv.ParseInt(r.PathValue("body_id"), 10, 64)
+	if err != nil || bodyID < 1 {
+		writeError(w, http.StatusBadRequest, "IDが不正です")
+		return 0, 0, false
+	}
+	return id, bodyID, true
+}
+
+func writeImage(w http.ResponseWriter, data []byte) {
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
 }
 
 func (h *RecipeHandler) DeleteImage(w http.ResponseWriter, r *http.Request) {
@@ -307,11 +426,7 @@ func (h *RecipeHandler) GetImage(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.WriteHeader(http.StatusOK)
-	w.Write(data)
+	writeImage(w, data)
 }
 
 // parseID はパスの{id}を読む。不正ならエラー応答を書いてfalseを返す。
@@ -342,11 +457,11 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, service.ErrDateInvalid), errors.Is(err, service.ErrPeriodInvalid),
 		errors.Is(err, service.ErrMealInvalid), errors.Is(err, service.ErrMemoRequired),
 		errors.Is(err, service.ErrPlanServingsInvalid), errors.Is(err, service.ErrSwapSameArea),
-		errors.Is(err, service.ErrPrepTodoRequestInvalid):
+		errors.Is(err, service.ErrPrepTodoRequestInvalid), errors.Is(err, service.ErrBodiesInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &importErr), errors.As(err, &ingErr):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrImageNotFound),
+	case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrImageNotFound), errors.Is(err, service.ErrBodyNotFound),
 		errors.Is(err, service.ErrPlanNotFound), errors.Is(err, service.ErrPrepTodoNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	default:
