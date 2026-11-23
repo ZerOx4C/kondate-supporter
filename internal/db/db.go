@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
@@ -44,8 +45,32 @@ func Open(path string) (*sql.DB, error) {
 
 // Migrate は migrations 配下のうち schema_migrations に未記録のものを、
 // ファイル名昇順・1ファイル1トランザクションで適用する。
-func Migrate(conn *sql.DB) error {
-	if _, err := conn.Exec(`
+//
+// 適用は外部キーを無効にした1本の接続で行い、各ファイルのコミット前に
+// PRAGMA foreign_key_check で違反が無いことを確かめ、終わったら有効に戻す。
+// 参照されているテーブルを作り直すとき、有効なままだと DROP TABLE の暗黙の
+// DELETE で子テーブルの行がCASCADEで消えるため。PRAGMA foreign_keys は
+// トランザクションの中では切り替わらないので、開始前に切る。
+// 接続が1本のため、固定した間は conn ではなく固定した接続を使う。
+func Migrate(conn *sql.DB) (err error) {
+	ctx := context.Background()
+
+	c, err := conn.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("get conn: %w", err)
+	}
+	defer c.Close()
+
+	if _, err := c.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return fmt.Errorf("disable foreign_keys: %w", err)
+	}
+	defer func() {
+		if _, ferr := c.ExecContext(ctx, "PRAGMA foreign_keys = ON"); ferr != nil && err == nil {
+			err = fmt.Errorf("restore foreign_keys: %w", ferr)
+		}
+	}()
+
+	if _, err := c.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			name       TEXT PRIMARY KEY,
 			applied_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -67,7 +92,7 @@ func Migrate(conn *sql.DB) error {
 
 	for _, name := range names {
 		var applied int
-		if err := conn.QueryRow(
+		if err := c.QueryRowContext(ctx,
 			"SELECT COUNT(*) FROM schema_migrations WHERE name = ?", name,
 		).Scan(&applied); err != nil {
 			return fmt.Errorf("check migration %s: %w", name, err)
@@ -81,13 +106,17 @@ func Migrate(conn *sql.DB) error {
 			return fmt.Errorf("read migration %s: %w", name, err)
 		}
 
-		tx, err := conn.Begin()
+		tx, err := c.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin tx for %s: %w", name, err)
 		}
 		if _, err := tx.Exec(string(content)); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("apply migration %s: %w", name, err)
+		}
+		if err := checkForeignKeys(ctx, tx); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("check migration %s: %w", name, err)
 		}
 		if _, err := tx.Exec(
 			"INSERT INTO schema_migrations (name) VALUES (?)", name,
@@ -102,4 +131,17 @@ func Migrate(conn *sql.DB) error {
 	}
 
 	return nil
+}
+
+// checkForeignKeys は外部キーの違反が1行でもあればエラーを返す。
+func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("foreign_key_check: %w", err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return fmt.Errorf("foreign key violation")
+	}
+	return rows.Err()
 }
