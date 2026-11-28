@@ -4,6 +4,21 @@ let loadSeq = 0;
 let loading = false;
 let inventoryLoaded = false; // 一度でも読み込めたか
 
+// 表示モード。切り替えボタンを押すたびに閲覧と編集を行き来する。開くたびに閲覧から始め、覚えない
+const MODES = [
+  { key: "view", label: "閲覧", icon: "ti-eye" },
+  { key: "edit", label: "編集", icon: "ti-pencil" },
+];
+let mode = MODES[0];
+let switching = false; // 閲覧へ切り替える途中(待っている保存を送っている間)
+
+// 自動保存の状態。閲覧の表は最後に読めた、または保存できたときの応答(savedItems)で描く
+const SAVE_DELAY_MS = 1000;
+let savedItems = [];
+let savedKey = ""; // 最後に保存できた内容の比較用キー(送った値で持つ)
+let saveTimer = 0;
+let saving = null; // 送信中のPromise
+
 // 材料名・量・メモの1行。量は丸めず、数の無い量は書式のまま出す
 function createRow(item) {
   const row = document.createElement("tr");
@@ -15,6 +30,13 @@ function createRow(item) {
   memo.textContent = item.memo;
   row.append(name, amount, memo);
   return row;
+}
+
+function renderView() {
+  const table = $("inventory-table");
+  table.querySelector("tbody").replaceChildren(...savedItems.map(createRow));
+  table.hidden = savedItems.length === 0;
+  $("inventory-empty").hidden = savedItems.length > 0;
 }
 
 // refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
@@ -31,32 +53,391 @@ async function loadInventory(refresh = false) {
   if (seq !== loadSeq) return;
   loading = false;
   $("inventory-skeleton").hidden = true;
-  const table = $("inventory-table");
   if (error) {
     $("inventory-error").textContent = "在庫を読み込めませんでした: " + error.message;
+    // 読めていない一覧や古い一覧を編集して保存すると在庫が消えるので、切り替えは読み込みに成功するまで押せなくする
+    $("mode-toggle").disabled = true;
     if (refresh && inventoryLoaded) return;
     inventoryLoaded = false;
-    table.hidden = true;
+    $("inventory-table").hidden = true;
     $("inventory-empty").hidden = true;
     return;
   }
   inventoryLoaded = true;
+  savedItems = items;
   $("inventory-error").textContent = "";
-  table.querySelector("tbody").replaceChildren(...items.map(createRow));
-  table.hidden = items.length === 0;
-  $("inventory-empty").hidden = items.length > 0;
+  $("mode-toggle").disabled = false;
+  renderView();
+}
+
+function applyMode() {
+  const button = $("mode-toggle");
+  button.setAttribute("aria-label", "表示モード: " + mode.label);
+  button.title = "表示モード: " + mode.label;
+  $("mode-icon").className = "ti " + mode.icon;
+}
+
+function enterEdit() {
+  mode = MODES[1];
+  applyMode();
+  $("inventory-table").hidden = true;
+  $("inventory-empty").hidden = true;
+  $("inventory-error").textContent = "";
+  const rows = savedItems.map((i) => createInventoryRow(i.name, formatAmount(i.format, i.quantity), i.memo));
+  if (rows.length === 0) rows.push(createInventoryRow("", "", ""));
+  $("edit-inventory").replaceChildren(...rows);
+  updateInventoryLabels();
+  $("inventory-edit").hidden = false;
+  savedKey = currentKey();
+  fitAllMemoHeights();
+  loadIngredientNameOptions();
+}
+
+// 待っている保存をすぐ送り、失敗したら編集モードにとどまる(保存されていない内容を保存済みの表のように見せないため)
+async function leaveEdit() {
+  switching = true;
+  try {
+    if (!(await flushSave())) return;
+    $("inventory-edit").hidden = true;
+    mode = MODES[0];
+    applyMode();
+    renderView();
+  } finally {
+    switching = false;
+  }
+}
+
+// ドラッグ中は掴んだ行が消えるので切り替えない
+function setupModeToggle() {
+  $("mode-toggle").addEventListener("click", () => {
+    if (rowDrag || switching || $("mode-toggle").disabled) return;
+    if (mode.key === "view") enterEdit();
+    else leaveEdit();
+  });
+}
+
+// 材料名の候補は入力の補助なので、取れなくても手で打てばよく、失敗は無視する
+async function loadIngredientNameOptions() {
+  try {
+    const names = await api("GET", "/api/ingredient-names");
+    $("ingredient-name-options").replaceChildren(...names.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      return option;
+    }));
+  } catch {}
+}
+
+// 編集パネルの行の値は入力欄を正とする(入力のたびに描き直すとフォーカスとIMEの変換が切れるため)
+function createInventoryRow(name, amount, memo) {
+  const li = document.createElement("li");
+  li.className = "ingredient-row";
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "ingredient-name";
+  nameInput.placeholder = "材料";
+  nameInput.setAttribute("aria-label", "材料の名前");
+  nameInput.autocomplete = "off";
+  nameInput.setAttribute("list", "ingredient-name-options");
+  nameInput.enterKeyHint = "next";
+  nameInput.value = name;
+  nameInput.addEventListener("input", updateInventoryLabels);
+  nameInput.addEventListener("keydown", onInventoryEnter);
+  const amountInput = document.createElement("input");
+  amountInput.type = "text";
+  amountInput.className = "ingredient-amount";
+  amountInput.placeholder = "量";
+  amountInput.setAttribute("aria-label", "量");
+  amountInput.autocomplete = "off";
+  amountInput.enterKeyHint = "next";
+  amountInput.value = amount;
+  amountInput.addEventListener("keydown", onInventoryEnter);
+  const memoInput = document.createElement("textarea");
+  memoInput.className = "inventory-memo";
+  memoInput.placeholder = "メモ";
+  memoInput.setAttribute("aria-label", "メモ");
+  memoInput.rows = 1;
+  memoInput.value = memo;
+  memoInput.addEventListener("input", () => fitMemoHeight(memoInput));
+  for (const input of [nameInput, amountInput, memoInput]) {
+    input.addEventListener("input", onInventoryInput);
+    input.addEventListener("compositionend", scheduleSave);
+  }
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "icon-only ingredient-handle";
+  handle.innerHTML = '<i class="ti ti-grip-vertical" aria-hidden="true"></i>';
+  handle.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+  handle.addEventListener("pointerdown", startRowDrag);
+  handle.addEventListener("keydown", onRowHandleKey);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-only ingredient-remove";
+  button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+  button.addEventListener("click", () => removeInventoryRow(li));
+  li.append(handle, nameInput, amountInput, memoInput, button);
+  return li;
+}
+
+// IMEの変換中は数えない(確定前の読みを保存しないため。確定のcompositionendで数え直す)
+function onInventoryInput(e) {
+  if (e.isComposing) return;
+  scheduleSave();
+}
+
+// メモ欄を中身の高さまで伸ばす(最小は1行)。隠れている間は測れないので、表示した後に呼ぶ
+function fitMemoHeight(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = textarea.scrollHeight + "px";
+}
+
+function fitAllMemoHeights() {
+  for (const ta of $("edit-inventory").querySelectorAll(".inventory-memo")) fitMemoHeight(ta);
+}
+
+// 外すボタンと掴む部分の名前は、名前のある行は「「名前」を外す/動かす」、名前の無い行は区別のため「N行目の在庫を外す/動かす」にする
+function updateInventoryLabels() {
+  Array.from($("edit-inventory").children).forEach((li, index) => {
+    const name = li.querySelector(".ingredient-name").value.trim();
+    for (const [selector, verb] of [[".ingredient-remove", "外す"], [".ingredient-handle", "動かす"]]) {
+      const label = name === "" ? (index + 1) + "行目の在庫を" + verb : "「" + name + "」を" + verb;
+      const button = li.querySelector(selector);
+      button.setAttribute("aria-label", label);
+      button.title = label;
+    }
+  });
+}
+
+function addInventoryRow() {
+  const li = createInventoryRow("", "", "");
+  $("edit-inventory").append(li);
+  updateInventoryLabels();
+  fitMemoHeight(li.querySelector(".inventory-memo"));
+  li.querySelector(".ingredient-name").focus();
+  scheduleSave();
+}
+
+// 外した行のあとはフォーカスを落とさず、詰めてきた同じ位置の行(末尾なら1つ前、無ければ「在庫を追加」)へ移す
+function removeInventoryRow(li) {
+  const list = $("edit-inventory");
+  const index = Array.from(list.children).indexOf(li);
+  if (index < 0) return;
+  li.remove();
+  updateInventoryLabels();
+  const next = list.children[Math.min(index, list.children.length - 1)];
+  (next ? next.querySelector(".ingredient-remove") : $("add-inventory-button")).focus();
+  scheduleSave();
+}
+
+// 日本語入力の変換を確定するEnterでは移らない。名前→同じ行の量→メモへ移る(メモではふつうの改行)
+function onInventoryEnter(e) {
+  if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  const li = e.target.closest("li");
+  if (e.target.classList.contains("ingredient-name")) li.querySelector(".ingredient-amount").focus();
+  else li.querySelector(".inventory-memo").focus();
+}
+
+// 掴む部分のドラッグ。recipe.js の材料のドラッグを写したもの(直すときは見比べる)。
+// 保存は裏で行うので、送信中も並べ替えを止めない
+let rowDrag = null;
+
+function startRowDrag(e) {
+  if (rowDrag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  e.preventDefault();
+  const handle = e.currentTarget;
+  const list = handle.closest("ul");
+  const rows = Array.from(list.children);
+  const row = handle.closest("li");
+  const rects = rows.map((li) => {
+    const rect = li.getBoundingClientRect();
+    return { top: rect.top + window.scrollY, height: rect.height };
+  });
+  const index = rows.indexOf(row);
+  handle.focus();
+  handle.setPointerCapture(e.pointerId);
+  rowDrag = {
+    handle, list, rows, row, index, rects, target: index,
+    pointerId: e.pointerId,
+    shift: rects[index].height + (parseFloat(getComputedStyle(list).rowGap) || 0),
+    startPageY: e.clientY + window.scrollY,
+    clientY: e.clientY,
+    frame: 0,
+  };
+  list.classList.add("sorting");
+  row.classList.add("dragging");
+  handle.addEventListener("pointermove", onRowDragMove);
+  handle.addEventListener("pointerup", onRowDragUp);
+  handle.addEventListener("pointercancel", onRowDragCancel);
+  handle.addEventListener("lostpointercapture", onRowDragCancel);
+  window.addEventListener("scroll", updateRowDrag);
+  rowDrag.frame = requestAnimationFrame(autoScrollRowDrag);
+}
+
+function onRowDragMove(e) {
+  if (e.pointerId !== rowDrag.pointerId) return;
+  rowDrag.clientY = e.clientY;
+  updateRowDrag();
+}
+
+function onRowDragUp(e) {
+  if (e.pointerId === rowDrag.pointerId) endRowDrag(true);
+}
+
+function onRowDragCancel(e) {
+  if (e.pointerId === rowDrag.pointerId) endRowDrag(false);
+}
+
+function updateRowDrag() {
+  const d = rowDrag;
+  const offset = d.clientY + window.scrollY - d.startPageY;
+  const center = d.rects[d.index].top + d.rects[d.index].height / 2 + offset;
+  let target = 0;
+  d.rows.forEach((li, j) => {
+    if (j !== d.index && d.rects[j].top + d.rects[j].height / 2 < center) target++;
+  });
+  d.target = target;
+  d.rows.forEach((li, j) => {
+    if (j === d.index) {
+      li.style.transform = "translateY(" + offset + "px)";
+    } else if (j < d.index && j >= target) {
+      li.style.transform = "translateY(" + d.shift + "px)";
+    } else if (j > d.index && j <= target) {
+      li.style.transform = "translateY(" + -d.shift + "px)";
+    } else {
+      li.style.transform = "";
+    }
+  });
+}
+
+// 表示領域の上端・下端に近づけている間、近いほど速くスクロールする
+function autoScrollRowDrag() {
+  const d = rowDrag;
+  const speed = autoScrollSpeed(d.clientY);
+  if (speed !== 0) window.scrollBy(0, speed); // scrollイベントがupdateRowDragを呼ぶ
+  d.frame = requestAnimationFrame(autoScrollRowDrag);
+}
+
+// 動きのアニメーションを止めてからtransformを外す(順が逆だと、外す瞬間に行が元の位置へ戻って見える)
+function endRowDrag(commit) {
+  const d = rowDrag;
+  cancelAnimationFrame(d.frame);
+  window.removeEventListener("scroll", updateRowDrag);
+  d.handle.removeEventListener("pointermove", onRowDragMove);
+  d.handle.removeEventListener("pointerup", onRowDragUp);
+  d.handle.removeEventListener("pointercancel", onRowDragCancel);
+  d.handle.removeEventListener("lostpointercapture", onRowDragCancel);
+  if (d.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
+  d.list.classList.remove("sorting");
+  for (const li of d.rows) li.style.transform = "";
+  d.row.classList.remove("dragging");
+  if (commit && d.target !== d.index) {
+    const others = d.rows.filter((li) => li !== d.row);
+    d.list.insertBefore(d.row, others[d.target] || null);
+    updateInventoryLabels();
+    scheduleSave();
+  }
+  rowDrag = null;
+  d.handle.focus();
+}
+
+function onRowHandleKey(e) {
+  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || rowDrag) return;
+  e.preventDefault(); // ページのスクロールを止める
+  const row = e.currentTarget.closest("li");
+  if (e.key === "ArrowUp") {
+    if (row.previousElementSibling) row.parentElement.insertBefore(row, row.previousElementSibling);
+    else return;
+  } else {
+    if (row.nextElementSibling) row.parentElement.insertBefore(row, row.nextElementSibling.nextElementSibling);
+    else return;
+  }
+  updateInventoryLabels();
+  e.currentTarget.focus(); // DOMの中で動かすとフォーカスが外れるブラウザがある
+  scheduleSave();
+}
+
+// 画面の順の在庫。どれも空の行も含める(サーバーの「在庫N行目」を画面の行と合わせるため)
+function readRows() {
+  return Array.from($("edit-inventory").children, (li) => ({
+    name: li.querySelector(".ingredient-name").value,
+    amount: li.querySelector(".ingredient-amount").value,
+    memo: li.querySelector(".inventory-memo").value,
+  }));
+}
+
+// 保存したかを比べるキー。どれも空の行はサーバーが捨てるので除き、前後の空白も除く
+function currentKey() {
+  return JSON.stringify(readRows()
+    .map((r) => [r.name.trim(), r.amount.trim(), r.memo.trim()])
+    .filter((r) => r.some((v) => v !== "")));
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { flushSave(); }, SAVE_DELAY_MS);
+}
+
+// 待っている保存をすぐ送る。保存は同時に1件だけにし、送信中に変わった分は応答の後に送り直す
+// (全体の置き換えなので、応答の順が入れ替わると古い内容で上書きされるため)。保存できたか、送るものが無ければtrue
+async function flushSave() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  for (;;) {
+    if (saving) {
+      await saving;
+      continue;
+    }
+    const rows = readRows();
+    const key = currentKey();
+    if (key === savedKey) return true;
+    saving = sendSave(rows, key);
+    const ok = await saving;
+    saving = null;
+    if (!ok) return false;
+  }
+}
+
+// 成功しても入力欄は応答で書き換えない(フォーカスとIMEの変換が切れるため)。失敗したら入力を残し、次の変更で送り直す
+async function sendSave(rows, key) {
+  try {
+    savedItems = await api("PUT", "/api/inventory", rows);
+  } catch (e) {
+    $("inventory-error").textContent = "在庫を保存できませんでした: " + e.message;
+    return false;
+  }
+  savedKey = key;
+  $("inventory-error").textContent = "";
+  showToast($("toast"), "保存しました");
+  return true;
+}
+
+function hasPendingSave() {
+  return mode.key === "edit" && (saveTimer !== 0 || saving !== null || currentKey() !== savedKey);
 }
 
 setupPageNav($("page-nav"));
 setupMainMenu($("menu-button"), $("main-menu"), "left");
+setupModeToggle();
+$("add-inventory-button").addEventListener("click", addInventoryRow);
+window.addEventListener("resize", () => {
+  if (mode.key === "edit") fitAllMemoHeights();
+});
+// 保存を待っている変更があるときだけ、ページを離れる前に確認する
+window.addEventListener("beforeunload", (e) => {
+  if (!hasPendingSave()) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
 loadInventory();
-// 戻るでキャッシュから復元されたとき、ほかの端末や画面での変更を反映する
+// 戻るでキャッシュから復元されたとき、ほかの端末や画面での変更を反映する。
+// 編集モードでは、入力中の欄やIMEの変換を書き換えないよう読み直さない
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) loadInventory(true);
+  if (e.persisted && mode.key !== "edit") loadInventory(true);
 });
 // タブやアプリから戻ったとき、ほかの端末での変更を反映する
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (loading || centerDialogOpen()) return;
+  if (loading || centerDialogOpen() || mode.key === "edit" || switching) return;
   loadInventory(true);
 });
