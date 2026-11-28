@@ -1,13 +1,23 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
-// 通常モードでは在庫(GET /api/inventory)との差分を量の右に出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は調整モード以外では出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
+// 表示モードは集計・調整・買い物リストの3つ。集計モードでは在庫(GET /api/inventory)との差分を量の右に出し、買い物リストモードでは在庫の足りない材料だけを足りない量で出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
 let loadSeq = 0;
 let periodDays = 1;
-let adjusting = false;
+// 表示モード。切り替えボタンを押すたびに集計→調整→買い物リストと回す。開くたび(戻るでキャッシュから復元されたときを含む)に集計から始め、覚えない
+const MODES = [
+  { key: "summary", label: "集計", icon: "ti-sum" },
+  { key: "adjust", label: "調整", icon: "ti-adjustments" },
+  { key: "shopping", label: "買い物リスト", icon: "ti-shopping-cart" },
+];
+let mode = MODES[0];
+
+function isAdjusting() {
+  return mode.key === "adjust";
+}
 
 function compareText(a, b) {
   return amountCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
@@ -168,6 +178,25 @@ function computeDiff(group) {
   return { kind: "value", value: amount - group.amounts.total };
 }
 
+// 買い物リストに出すか。差分が四捨五入して0より小さいものは、その絶対値を足りない量にする。
+// 在庫を換算できない・数が無いものは、合計の全量を足りない量にして、在庫の側の警告の文言を添える
+function shoppingItem(group) {
+  const diff = computeDiff(group);
+  if (diff.kind === "warn") return { amount: group.amounts.total, stockWarning: diff.label };
+  if (diff.value < 0 && Math.round(-diff.value * 10) > 0) return { amount: -diff.value, stockWarning: null };
+  return null;
+}
+
+// 買い物リストモードの足りない量。警告が重なるときもアイコンは1つにし、理由を「。」でつなぐ
+function renderShoppingAmount(td, group, item) {
+  td.replaceChildren();
+  const reasons = [];
+  if (group.amounts.excluded) reasons.push("換算できない量を除いています");
+  if (item.stockWarning) reasons.push(item.stockWarning);
+  if (reasons.length > 0) td.appendChild(createWarningIcon(reasons.join("。")));
+  td.appendChild(document.createTextNode(formatAmount(group.unit, quantityText(item.amount, true))));
+}
+
 // 絶対値を丸めて符号を付ける(負の数をそのまま丸めると端数の0.5が0の側へ寄るため)。丸めて0なら空のセルにする
 function renderDiff(td, group) {
   td.className = "diff-cell";
@@ -194,7 +223,11 @@ function renderAmount(td, group) {
 }
 
 function updateWarning() {
-  $("summary-warning").hidden = !currentGroups.some((g) => (adjusting || !g.hidden) && g.amounts.excluded);
+  let warn;
+  if (mode.key === "shopping") warn = (g) => !g.hidden && g.amounts.excluded && shoppingItem(g) !== null;
+  else if (isAdjusting()) warn = (g) => g.amounts.excluded;
+  else warn = (g) => !g.hidden && g.amounts.excluded;
+  $("summary-warning").hidden = !currentGroups.some(warn);
 }
 
 // 非表示ボタンの見た目を、材料の非表示に合わせる
@@ -206,7 +239,7 @@ function updateHiddenButton(button, group) {
 // 非表示を切り替える。調整モードの行は作り直さず、その行の見た目だけを直す(並べ替えの途中で行が消えないようにする)
 function applyHidden(group, hidden) {
   group.hidden = hidden;
-  if (!adjusting || !group.row) {
+  if (!isAdjusting() || !group.row) {
     renderTable();
     return;
   }
@@ -249,6 +282,7 @@ async function loadSummary(refresh = false) {
   table.hidden = true;
   $("summary-empty").hidden = true;
   $("summary-all-hidden").hidden = true;
+  $("summary-shopping-empty").hidden = true;
   currentGroups = [];
   unsetEntries = [];
   updateWarning();
@@ -264,7 +298,6 @@ async function loadSummary(refresh = false) {
   currentGroups = groups;
   unsetEntries = collectUnsetPlans(plansRes.value, recipesById);
   inventoryByName = new Map(inventoryRes.value.map((i) => [i.name, i]));
-  $("summary-empty").hidden = groups.length > 0;
   renderTable();
 }
 
@@ -298,7 +331,7 @@ function createUnsetRow() {
   const amountCell = document.createElement("td");
   amountCell.textContent = unsetEntries.length + "件";
   tr.append(nameCell, amountCell);
-  if (adjusting) {
+  if (isAdjusting()) {
     const unitCell = document.createElement("td");
     unitCell.className = "unit-cell";
     tr.appendChild(unitCell);
@@ -317,13 +350,46 @@ function openUnsetBreakdown() {
   $("breakdown-dialog").showModal();
 }
 
+// 買い物リストモードの表。非表示の材料・足りている材料・「材料を未設定の献立」の行は出さず、材料名・足りない量・内訳の3列にする
+function renderShoppingTable(table, body) {
+  let shown = 0;
+  for (const s of currentGroups) {
+    const item = s.hidden ? null : shoppingItem(s);
+    if (!item) {
+      s.row = null;
+      continue;
+    }
+    shown++;
+    const tr = document.createElement("tr");
+    s.row = tr;
+    const nameCell = document.createElement("td");
+    nameCell.textContent = s.name;
+    const amountCell = document.createElement("td");
+    renderShoppingAmount(amountCell, s, item);
+    tr.append(nameCell, amountCell, createBreakdownCell("「" + s.name + "」の内訳", () => openBreakdown(s)));
+    body.appendChild(tr);
+  }
+  table.hidden = shown === 0;
+  $("summary-empty").hidden = true;
+  $("summary-all-hidden").hidden = true;
+  $("summary-shopping-empty").hidden = shown > 0;
+  updateWarning();
+}
+
 // 調整モードのときだけ、単位を切り替える列(セルごと)と、掴む部分・非表示ボタンを出し、非表示の行も薄くして出す。
-// 通常モードでは単位の列の代わりに在庫との差分の列を出す(表を作るたびに表示中の単位で求め直す)
+// 集計モードでは単位の列の代わりに在庫との差分の列を出す(表を作るたびに表示中の単位で求め直す)
 function renderTable() {
   if (orderDrag) endOrderDrag(false);
   const table = $("summary-table");
   const body = table.querySelector("tbody");
   body.replaceChildren();
+  if (mode.key === "shopping") {
+    renderShoppingTable(table, body);
+    return;
+  }
+  const adjusting = isAdjusting();
+  $("summary-shopping-empty").hidden = true;
+  $("summary-empty").hidden = currentGroups.length > 0;
   let shown = 0;
   for (const s of currentGroups) {
     if (!adjusting && s.hidden) {
@@ -402,11 +468,16 @@ function renderTable() {
           if (s.savingUnit) return;
           $("summary-error").textContent = "";
           const prev = s.unit;
+          // 保存中に集計・買い物リストへ移っていれば、単位で差分と出す行が変わるので表を作り直す
           const applyUnit = (unit) => {
             s.unit = unit;
             s.amounts = computeAmounts(s);
-            renderAmount(amountCell, s);
-            updateWarning();
+            if (isAdjusting() && amountCell.isConnected) {
+              renderAmount(amountCell, s);
+              updateWarning();
+            } else {
+              renderTable();
+            }
           };
           applyUnit(s.units[(s.units.indexOf(prev) + 1) % s.units.length]);
           s.savingUnit = true;
@@ -631,14 +702,17 @@ setupMainMenu($("menu-button"), $("main-menu"), "left");
 const breakdownDialog = $("breakdown-dialog");
 $("breakdown-dialog-close").addEventListener("click", () => breakdownDialog.close());
 onOutsideTap(breakdownDialog, () => breakdownDialog.close());
-const adjustButton = $("adjust-button");
-function setAdjusting(on) {
-  adjusting = on;
-  adjustButton.setAttribute("aria-pressed", String(on));
+const modeToggle = $("mode-toggle");
+function setMode(m) {
+  mode = m;
+  const label = "表示モード: " + m.label;
+  modeToggle.setAttribute("aria-label", label);
+  modeToggle.title = label;
+  $("mode-icon").className = "ti " + m.icon;
   renderTable();
 }
-adjustButton.addEventListener("click", () => {
-  if (!orderDrag) setAdjusting(!adjusting);
+modeToggle.addEventListener("click", () => {
+  if (!orderDrag) setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
 });
 const periodPicker = setupPeriodPicker($("period-range"), loadSummary);
 loadSummary();
@@ -646,12 +720,12 @@ loadSummary();
 // 期間が変わっていなければ、失敗しても読み込めていれば前の表示を残す。変わっていれば期間を変えたときと同じ扱い
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) {
-    setAdjusting(false);
+    setMode(MODES[0]);
     const periodChanged = periodPicker.reload();
     loadSummary(!periodChanged);
   }
 });
-// タブやアプリから戻ったとき、献立・詳細での変更を反映する。期間と調整モードはそのまま
+// タブやアプリから戻ったとき、献立・詳細での変更を反映する。期間と表示モードはそのまま
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (loading || orderDrag || savingOrder || currentGroups.some((g) => g.savingUnit || g.savingHidden) || centerDialogOpen()) return;
