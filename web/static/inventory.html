@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在庫 - kondate-supporter</title>
+<link rel="stylesheet" href="vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="dev-mode.css">
+<style>
+  #page-title { margin: 1rem 0 0; }
+  #inventory-table { -webkit-user-select: text; user-select: text; }
+  /* メモの列。量の列(2列目)は base.css の右寄せのまま */
+  #inventory-table td:nth-child(3) { padding-left: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+  /* スケルトンの行。在庫の表の行(高さ・区切り線)に合わせる */
+  .inventory-skeleton-rows { margin: 1rem 0; }
+  .inventory-skeleton-row { display: flex; align-items: center; gap: 1rem; height: 44px; }
+  .inventory-skeleton-row + .inventory-skeleton-row { border-top: 1px solid #ddd; }
+  .inventory-skeleton-name { width: 6em; height: 1rem; margin-right: auto; }
+  .inventory-skeleton-amount { width: 3em; height: 1rem; }
+  .inventory-skeleton-memo { width: 5em; height: 1rem; }
+</style>
+</head>
+<body>
+<header>
+  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
+  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
+    <a class="button icon-only" href="quick-summary.html" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="inventory.html" aria-current="page" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="recipes.html" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="plans.html" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="summary.html" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
+  </nav>
+</header>
+
+<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="import.html">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="stats.html">統計を表示する</a></li></ul></dialog>
+
+<main>
+  <h1 id="page-title" class="page-title"><i class="ti ti-fridge page-title-icon" aria-hidden="true"></i>在庫</h1>
+  <p class="error" id="inventory-error"></p>
+  <div id="inventory-skeleton" role="status">
+    <span class="skeleton-label">読み込み中</span>
+    <div class="inventory-skeleton-rows" aria-hidden="true">
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+      <div class="inventory-skeleton-row"><span class="skeleton inventory-skeleton-name"></span><span class="skeleton inventory-skeleton-amount"></span><span class="skeleton inventory-skeleton-memo"></span></div>
+    </div>
+  </div>
+  <table id="inventory-table" class="amount-table" aria-label="在庫" hidden><tbody></tbody></table>
+  <p id="inventory-empty" hidden>在庫はありません</p>
+</main>
+
+<script src="common.js"></script>
+<script src="inventory.js"></script>
+</body>
+</html>

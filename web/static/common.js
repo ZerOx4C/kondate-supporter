@@ -122,7 +122,7 @@ function placeMenu(menu, anchor, align = "right") {
   menu.style.left = Math.max(margin, left + window.scrollX) + "px";
 }
 
-// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリと詳細の抽出で共用。alignはplaceMenuと同じ
+// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリ・在庫と詳細の抽出で共用。alignはplaceMenuと同じ
 function setupMainMenu(button, menu, align = "right") {
   button.addEventListener("click", () => {
     menu.showModal();
