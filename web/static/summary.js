@@ -1,6 +1,7 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
-// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す
+// 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は通常モードでは出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
+// 通常モードでは在庫(GET /api/inventory)との差分を量の右に出す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -15,6 +16,8 @@ function compareText(a, b) {
 let currentGroups = [];
 // 材料を未設定の献立の行(表の先頭に固定する行の内訳)。currentGroups には入れない(並べ替えや保存に混ざらないようにするため)
 let unsetEntries = [];
+// 材料名から在庫の1件 { name, quantity, format, memo } を引く
+let inventoryByName = new Map();
 
 // 献立の行の材料。レシピの材料から削除状態の組(同じ名前の中で並び順の何番目か)を除き、追加した材料を後ろに足す。
 // 番号は量・参考量に数の無い行も含めて数える(plans.js の材料のダイアログと同じ数え方)。レシピに無い組は当たる行が無いので無視する
@@ -141,13 +144,46 @@ function computeAmounts(group) {
   return { total, entries, excluded };
 }
 
-function createWarningIcon() {
+function createWarningIcon(label = "換算できない量を除いています") {
   const icon = document.createElement("i");
   icon.className = "ti ti-alert-triangle warning-icon";
   icon.setAttribute("role", "img");
-  icon.setAttribute("aria-label", "換算できない量を除いています");
-  icon.title = "換算できない量を除いています";
+  icon.setAttribute("aria-label", label);
+  icon.title = label;
   return icon;
+}
+
+// 在庫との差分(在庫 - 合計)を表示中の単位で、丸める前の値で求める。在庫に無い材料は在庫0とみなす。
+// 在庫に数が無いときと、在庫の書式を表示中の単位へ換算できないときは警告にする
+function computeDiff(group) {
+  const stock = inventoryByName.get(group.name);
+  if (!stock) return { kind: "value", value: -group.amounts.total };
+  if (stock.quantity === null) return { kind: "warn", label: "在庫の量に数がありません" };
+  let amount = stock.quantity;
+  if (stock.format !== group.unit) {
+    const ratio = conversionRatio(group.conversions, stock.format, group.unit);
+    if (ratio === null) return { kind: "warn", label: "在庫を表示中の単位へ換算できません" };
+    amount *= ratio;
+  }
+  return { kind: "value", value: amount - group.amounts.total };
+}
+
+// 絶対値を丸めて符号を付ける(負の数をそのまま丸めると端数の0.5が0の側へ寄るため)。丸めて0なら空のセルにする
+function renderDiff(td, group) {
+  td.className = "diff-cell";
+  td.replaceChildren();
+  const diff = computeDiff(group);
+  if (diff.kind === "warn") {
+    td.appendChild(createWarningIcon(diff.label));
+    return;
+  }
+  const abs = Math.abs(diff.value);
+  if (Math.round(abs * 10) === 0) return;
+  const badge = document.createElement("span");
+  badge.className = "diff-badge " + (diff.value > 0 ? "diff-surplus" : "diff-shortage");
+  badge.title = "在庫との差分";
+  badge.textContent = formatAmount(group.unit, (diff.value > 0 ? "+" : "-") + quantityText(abs, true));
+  td.appendChild(badge);
 }
 
 function renderAmount(td, group) {
@@ -190,15 +226,16 @@ async function loadSummary(refresh = false) {
   periodDays = days;
   const from = toIsoDate(start);
   const to = toIsoDate(addDays(start, days - 1));
-  const [recipesRes, plansRes, settingsRes] = await Promise.allSettled([
+  const [recipesRes, plansRes, settingsRes, inventoryRes] = await Promise.allSettled([
     api("GET", "/api/recipes"),
     api("GET", "/api/plans?from=" + from + "&to=" + to),
     api("GET", "/api/ingredient-settings"),
+    api("GET", "/api/inventory"),
   ]);
   if (seq !== loadSeq) return;
   loading = false;
   $("summary-skeleton").hidden = true;
-  const failed = [plansRes, recipesRes, settingsRes].find((res) => res.status === "rejected");
+  const failed = [plansRes, recipesRes, settingsRes, inventoryRes].find((res) => res.status === "rejected");
   if (failed && refresh && summaryLoaded) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
     return;
@@ -226,6 +263,7 @@ async function loadSummary(refresh = false) {
   const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value), settingsByName);
   currentGroups = groups;
   unsetEntries = collectUnsetPlans(plansRes.value, recipesById);
+  inventoryByName = new Map(inventoryRes.value.map((i) => [i.name, i]));
   $("summary-empty").hidden = groups.length > 0;
   renderTable();
 }
@@ -248,7 +286,7 @@ function createBreakdownCell(label, onClick) {
   return cell;
 }
 
-// 表の先頭に固定する行。表示順・非表示・単位は変えられないので、調整モードでも掴む部分・非表示ボタン・単位ボタンは出さない(単位のセルだけ空けて内訳ボタンの位置をそろえる)
+// 表の先頭に固定する行。表示順・非表示・単位は変えられないので、調整モードでも掴む部分・非表示ボタン・単位ボタンは出さない(単位のセル・差分のセルは空けて内訳ボタンの位置をそろえる)
 function createUnsetRow() {
   const tr = document.createElement("tr");
   tr.className = "unset-row";
@@ -264,6 +302,10 @@ function createUnsetRow() {
     const unitCell = document.createElement("td");
     unitCell.className = "unit-cell";
     tr.appendChild(unitCell);
+  } else {
+    const diffCell = document.createElement("td");
+    diffCell.className = "diff-cell";
+    tr.appendChild(diffCell);
   }
   tr.appendChild(createBreakdownCell("「材料を未設定の献立」の内訳", openUnsetBreakdown));
   return tr;
@@ -275,7 +317,8 @@ function openUnsetBreakdown() {
   $("breakdown-dialog").showModal();
 }
 
-// 調整モードのときだけ、単位を切り替える列(セルごと)と、掴む部分・非表示ボタンを出し、非表示の行も薄くして出す
+// 調整モードのときだけ、単位を切り替える列(セルごと)と、掴む部分・非表示ボタンを出し、非表示の行も薄くして出す。
+// 通常モードでは単位の列の代わりに在庫との差分の列を出す(表を作るたびに表示中の単位で求め直す)
 function renderTable() {
   if (orderDrag) endOrderDrag(false);
   const table = $("summary-table");
@@ -379,6 +422,10 @@ function renderTable() {
         unitCell.appendChild(unitButton);
       }
       tr.appendChild(unitCell);
+    } else {
+      const diffCell = document.createElement("td");
+      renderDiff(diffCell, s);
+      tr.appendChild(diffCell);
     }
 
     tr.appendChild(createBreakdownCell("「" + s.name + "」の内訳", () => openBreakdown(s)));

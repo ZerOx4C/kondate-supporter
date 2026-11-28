@@ -15,6 +15,11 @@
   #summary-table td { vertical-align: middle; padding-top: 0.25rem; padding-bottom: 0.25rem; }
   .amount-table td.unit-cell { width: 1%; padding-left: 1rem; }
   .amount-table td.breakdown-cell { width: 1%; padding-left: 0; }
+  .amount-table td.diff-cell { width: 1%; padding-left: 0.5rem; white-space: nowrap; text-align: right; }
+  .diff-cell .warning-icon { margin-right: 0; }
+  .diff-badge { display: inline-block; font-size: 0.8rem; line-height: 1.4; padding: 0.05rem 0.4rem; border-radius: 8px; }
+  .diff-surplus { color: #26734d; background: #e6f4ea; }
+  .diff-shortage { color: #c01c28; background: #fbe9eb; }
   #summary-table :is(.breakdown-button, .unit-button, .hidden-button) { min-width: 36px; min-height: 36px; border: none; background: none; color: #bbb; }
   #summary-table :is(.breakdown-button, .unit-button, .hidden-button):active { background: none; color: #555; }
   @media (hover: hover) {
