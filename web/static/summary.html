@@ -9,7 +9,8 @@
 <link rel="stylesheet" href="dev-mode.css">
 <style>
   #period-range { margin-top: 1rem; }
-  #mode-toggle { margin-top: 0.5rem; padding: 0 0.6rem; gap: 0.1rem; }
+  .summary-options { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+  :is(#mode-toggle, #copy-shopping) { padding: 0 0.6rem; gap: 0.1rem; }
   #summary-table { -webkit-user-select: text; user-select: text; }
   #summary-table td { vertical-align: middle; padding-top: 0.25rem; padding-bottom: 0.25rem; }
   .amount-table td.unit-cell { width: 1%; padding-left: 1rem; }
@@ -88,7 +89,7 @@
     </span>
     <button type="button" class="period-next icon-only" aria-label="次の期間" title="次の期間"><i class="ti ti-arrow-right" aria-hidden="true"></i></button>
   </div>
-  <div><button type="button" id="mode-toggle" aria-label="表示モード: 集計" title="表示モード: 集計"><i id="mode-icon" class="ti ti-sum" aria-hidden="true"></i><i class="ti ti-repeat" aria-hidden="true"></i></button></div>
+  <div class="summary-options"><button type="button" id="mode-toggle" aria-label="表示モード: 集計" title="表示モード: 集計"><i id="mode-icon" class="ti ti-sum" aria-hidden="true"></i><i class="ti ti-repeat" aria-hidden="true"></i></button><button type="button" id="copy-shopping" aria-label="買い物リストをコピー" title="買い物リストをコピー"><i class="ti ti-shopping-cart" aria-hidden="true"></i><i class="ti ti-copy" aria-hidden="true"></i></button></div>
   <p class="error" id="summary-error"></p>
   <p id="summary-warning" class="summary-warning" hidden><i class="ti ti-alert-triangle warning-icon" aria-hidden="true"></i>換算できない量を合計から除いています</p>
   <div id="summary-skeleton" role="status">
@@ -113,6 +114,8 @@
   <p id="summary-all-hidden" hidden>すべての材料を非表示にしています</p>
   <p id="summary-shopping-empty" hidden>買い足す材料はありません</p>
 </main>
+
+<p id="toast" class="toast" role="status"></p>
 
 <dialog id="breakdown-dialog" aria-labelledby="breakdown-dialog-title">
   <div class="dialog-inner">

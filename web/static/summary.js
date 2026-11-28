@@ -1,7 +1,8 @@
 "use strict";
 // 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
 // 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は調整モード以外では出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
-// 表示モードは集計・調整・買い物リストの3つ。集計モードでは在庫(GET /api/inventory)との差分を量の右に出し、買い物リストモードでは在庫の足りない材料だけを足りない量で出す
+// 表示モードは集計・調整・買い物リストの3つ。集計モードでは在庫(GET /api/inventory)との差分を量の右に出し、買い物リストモードでは在庫の足りない材料だけを足りない量で出す。
+// 切り替えボタンの右隣の「買い物リストをコピー」は、どのモードでも買い物リストモードの表と同じ行を「材料名 量」の1行ずつにしてクリップボードへ写す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -187,6 +188,21 @@ function shoppingItem(group) {
   return null;
 }
 
+// 買い物リストに出す材料を表の並びのまま集める。非表示の材料は除く。表とコピーで中身がずれないよう、どちらもこれを使う
+function shoppingEntries() {
+  const entries = [];
+  for (const group of currentGroups) {
+    const item = group.hidden ? null : shoppingItem(group);
+    if (item) entries.push({ group, item });
+  }
+  return entries;
+}
+
+// 買い物リストの足りない量の文字(表とコピーで共用する)
+function shoppingAmountText(group, item) {
+  return formatAmount(group.unit, quantityText(item.amount, true));
+}
+
 // 買い物リストモードの足りない量。警告が重なるときもアイコンは1つにし、理由を「。」でつなぐ
 function renderShoppingAmount(td, group, item) {
   td.replaceChildren();
@@ -194,7 +210,7 @@ function renderShoppingAmount(td, group, item) {
   if (group.amounts.excluded) reasons.push("換算できない量を除いています");
   if (item.stockWarning) reasons.push(item.stockWarning);
   if (reasons.length > 0) td.appendChild(createWarningIcon(reasons.join("。")));
-  td.appendChild(document.createTextNode(formatAmount(group.unit, quantityText(item.amount, true))));
+  td.appendChild(document.createTextNode(shoppingAmountText(group, item)));
 }
 
 // 絶対値を丸めて符号を付ける(負の数をそのまま丸めると端数の0.5が0の側へ寄るため)。丸めて0なら空のセルにする
@@ -250,10 +266,14 @@ function applyHidden(group, hidden) {
 
 let loading = false;
 let summaryLoaded = false; // 一度でも読み込めたか
+// 今の期間の集計が表に出ているか(買い物リストをコピーできるか)。開いたとき・期間を変えたときの読み込み中と、読み込みに失敗したときは false。
+// summaryLoaded とは別に持つ(期間を変えた読み込み中に読み直しが割り込んでも、前の表示を残す判定を変えないため)
+let currentPeriodLoaded = false;
 
 // refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
 async function loadSummary(refresh = false) {
   const seq = ++loadSeq;
+  if (!refresh) currentPeriodLoaded = false;
   loading = true;
   const { start, days } = periodPicker.period();
   periodDays = days;
@@ -274,6 +294,7 @@ async function loadSummary(refresh = false) {
     return;
   }
   summaryLoaded = !failed;
+  currentPeriodLoaded = !failed;
   if (orderDrag) endOrderDrag(false);
 
   const table = $("summary-table");
@@ -352,14 +373,10 @@ function openUnsetBreakdown() {
 
 // 買い物リストモードの表。非表示の材料・足りている材料・「材料を未設定の献立」の行は出さず、材料名・足りない量・内訳の3列にする
 function renderShoppingTable(table, body) {
-  let shown = 0;
-  for (const s of currentGroups) {
-    const item = s.hidden ? null : shoppingItem(s);
-    if (!item) {
-      s.row = null;
-      continue;
-    }
-    shown++;
+  for (const s of currentGroups) s.row = null;
+  const entries = shoppingEntries();
+  const shown = entries.length;
+  for (const { group: s, item } of entries) {
     const tr = document.createElement("tr");
     s.row = tr;
     const nameCell = document.createElement("td");
@@ -713,6 +730,46 @@ function setMode(m) {
 }
 modeToggle.addEventListener("click", () => {
   if (!orderDrag) setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
+});
+
+// HTTPのLAN内では navigator.clipboard が使えないため、隠した textarea を選択して execCommand で写す。
+// display:none の欄は選択できないので、左上に固定した見えない1px四方で作る(選択でページがスクロールしないようにする)。readonly で画面キーボードを出さない
+function copyText(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true;
+  area.setAttribute("aria-hidden", "true");
+  area.tabIndex = -1;
+  area.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+  const active = document.activeElement;
+  document.body.appendChild(area);
+  try {
+    area.select();
+    area.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    if (active && typeof active.focus === "function") active.focus({ preventScroll: true });
+  }
+}
+
+$("copy-shopping").addEventListener("click", () => {
+  if (orderDrag) return;
+  if (!currentPeriodLoaded) {
+    showToast($("toast"), "集計を読み込んでいません");
+    return;
+  }
+  const entries = shoppingEntries();
+  if (entries.length === 0) {
+    showToast($("toast"), "買い足す材料はありません");
+    return;
+  }
+  $("summary-error").textContent = "";
+  const text = entries.map(({ group, item }) => group.name + " " + shoppingAmountText(group, item)).join("\n");
+  if (copyText(text)) showToast($("toast"), "買い物リストをコピーしました");
+  else $("summary-error").textContent = "買い物リストをコピーできませんでした";
 });
 const periodPicker = setupPeriodPicker($("period-range"), loadSummary);
 loadSummary();
