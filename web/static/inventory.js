@@ -32,11 +32,13 @@ function createRow(item) {
   return row;
 }
 
+// 量の数が0の行は使い切った材料なので閲覧では出さない(編集では量を入れ直せるよう残す)
 function renderView() {
+  const items = savedItems.filter((i) => i.quantity !== 0);
   const table = $("inventory-table");
-  table.querySelector("tbody").replaceChildren(...savedItems.map(createRow));
-  table.hidden = savedItems.length === 0;
-  $("inventory-empty").hidden = savedItems.length > 0;
+  table.querySelector("tbody").replaceChildren(...items.map(createRow));
+  table.hidden = items.length === 0;
+  $("inventory-empty").hidden = items.length > 0;
 }
 
 // refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
