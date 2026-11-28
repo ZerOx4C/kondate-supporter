@@ -57,8 +57,11 @@ func main() {
 	prepTodoRepo := repository.NewPrepTodoRepository(conn)
 	prepTodoSvc := service.NewPrepTodoService(prepTodoRepo)
 	prepTodoHandler := handler.NewPrepTodoHandler(prepTodoSvc)
+	inventoryRepo := repository.NewInventoryRepository(conn)
+	inventorySvc := service.NewInventoryService(inventoryRepo)
+	inventoryHandler := handler.NewInventoryHandler(inventorySvc)
 
-	router := handler.NewRouter(staticFS, staticETags, recipeHandler, planHandler, settingHandler, prepTodoHandler, cfg.DevMode)
+	router := handler.NewRouter(staticFS, staticETags, recipeHandler, planHandler, settingHandler, prepTodoHandler, inventoryHandler, cfg.DevMode)
 
 	log.Printf("listening on %s (db: %s, dev mode: %v)", cfg.Addr, cfg.DBPath, cfg.DevMode)
 	if err := http.ListenAndServe(cfg.Addr, router); err != nil {

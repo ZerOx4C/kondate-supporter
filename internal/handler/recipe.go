@@ -452,6 +452,7 @@ func decodeRecipeRequest(w http.ResponseWriter, r *http.Request) (recipeRequest,
 func writeServiceError(w http.ResponseWriter, err error) {
 	var importErr *service.ImportError
 	var ingErr *service.IngredientError
+	var invErr *service.InventoryError
 	switch {
 	case errors.Is(err, service.ErrNameRequired), errors.Is(err, service.ErrServingsInvalid), errors.Is(err, service.ErrImportEmpty),
 		errors.Is(err, service.ErrDateInvalid), errors.Is(err, service.ErrPeriodInvalid),
@@ -459,7 +460,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, service.ErrPlanServingsInvalid), errors.Is(err, service.ErrSwapSameArea),
 		errors.Is(err, service.ErrPrepTodoRequestInvalid), errors.Is(err, service.ErrBodiesInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.As(err, &importErr), errors.As(err, &ingErr):
+	case errors.As(err, &importErr), errors.As(err, &ingErr), errors.As(err, &invErr):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrNotFound), errors.Is(err, service.ErrImageNotFound), errors.Is(err, service.ErrBodyNotFound),
 		errors.Is(err, service.ErrPlanNotFound), errors.Is(err, service.ErrPrepTodoNotFound):

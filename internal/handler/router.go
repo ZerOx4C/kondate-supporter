@@ -9,7 +9,7 @@ import (
 const devModeStyle = "body { background: #fff url(\"dev-mode.svg\") repeat; }\n"
 
 // NewRouter はルーティングを登録したhttp.Handlerを返す。
-func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHandler, plans *PlanHandler, settings *IngredientSettingHandler, prepTodos *PrepTodoHandler, devMode bool) http.Handler {
+func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHandler, plans *PlanHandler, settings *IngredientSettingHandler, prepTodos *PrepTodoHandler, inventory *InventoryHandler, devMode bool) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +40,8 @@ func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHan
 	mux.HandleFunc("PUT /api/prep-todos", prepTodos.Replace)
 	mux.HandleFunc("POST /api/prep-todos/{id}/check", prepTodos.Check)
 	mux.HandleFunc("DELETE /api/prep-todos/{id}/check", prepTodos.Uncheck)
+	mux.HandleFunc("GET /api/inventory", inventory.List)
+	mux.HandleFunc("PUT /api/inventory", inventory.Replace)
 	mux.HandleFunc("GET /api/plans", plans.List)
 	mux.HandleFunc("GET /api/plans/{id}", plans.Get)
 	mux.HandleFunc("POST /api/plans", plans.Create)
