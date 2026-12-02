@@ -1,6 +1,6 @@
 # kondate-supporter
 
-家庭内LAN限定・個人利用の献立管理ツール。RaspberryPi Zeroにデプロイして常時稼働させる想定。
+家庭内LAN限定・個人利用の献立管理ツール。Dockerで動かすPCにデプロイして常時稼働させる想定。
 
 以前の実装を `kondate-supporter-old` として退避し、再構築中。
 
@@ -41,7 +41,7 @@ make run
 | `KONDATE_DB_PATH` | `data/kondate.db` | SQLiteファイルのパス |
 | `DEV_MODE` | (未設定) | `1` のとき画面ファイルをディスクから配信する。`make run` では自動で `1` |
 
-## Windowsでの稼働(RaspberryPiを用意するまでのつなぎ)
+## Windowsでの稼働(Dockerでの稼働に移るまでのつなぎ)
 
 1. `make build-win` を実行すると `bin/kondate-supporter-windows.exe` ができる。動かしている間は上書きできないので、先に止めておく。
 2. 任意のフォルダへコピーして実行する。画面はexeに含まれているので、コピーするのはexe1つだけでよい。コンソールウィンドウは出ず、バックグラウンドで動く。
@@ -53,9 +53,22 @@ make run
 - **止め方**: ウィンドウが無いので、タスクマネージャーの「詳細」タブで `kondate-supporter-windows.exe` を選んで「タスクの終了」を押すか、`taskkill /F /IM kondate-supporter-windows.exe` を実行する。
 - **ログオン時の自動起動**: `Win+R` で `shell:startup` を開き、exeのショートカットを置く。ショートカットのプロパティの「作業フォルダー」に、exeを置いたフォルダを指定する(DBとログが毎回同じ場所にできるようにするため)。
 
-## RaspberryPi Zeroへのデプロイ
+## Dockerでの稼働
 
-1. `make build-rpi` を実行すると `bin/kondate-supporter-linux-armv6` ができる。
-2. scpなどでPiへコピーし、`chmod +x` してから実行する。
-3. DBの置き場所はWindowsの場合と同じ(カレントディレクトリからの `data/kondate.db`。固定したいときは `KONDATE_DB_PATH` に絶対パスを指定)。
-4. 常駐化(systemdなど)は各自で設定する。
+デプロイ先のPCで、このリポジトリとcompose用リポジトリを兄弟のフォルダに置き、compose側から `build` でイメージを作る。compose用リポジトリに置く `compose.yaml` の例:
+
+```yaml
+services:
+  kondate-supporter:
+    build: ../kondate-supporter
+    restart: unless-stopped
+    volumes:
+      - ./data/kondate-supporter:/data
+    # リバースプロキシと同じネットワークにつなぎ、コンテナの8080番へ転送させる。
+    # 直接開いて試すときは ports: ["8080:8080"] を足す。
+```
+
+- **DB**: マウントしたフォルダの `kondate.db`。無ければ起動時に空のDBが作られる。
+- **DBの差し替え**: コンテナを止める → マウントしたフォルダに `kondate.db` を置く(同じフォルダに `kondate.db-journal` が残っていれば消す)→ 起動する。起動時にマイグレーションが走り、古いDBも今のスキーマに上がる。
+- **ログ**: `docker compose logs kondate-supporter` で見る。
+- **更新**: このリポジトリを `git pull` してから、compose側で `docker compose up -d --build` を実行する。

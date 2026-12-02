@@ -2,5 +2,5 @@
 
 package main
 
-// setupLogOutput は何もしない。make run・preview・RaspberryPi向けは標準エラー(コンソール)へ出す。
+// setupLogOutput は何もしない。make run・preview・Dockerは標準エラー(コンソール)へ出す。
 func setupLogOutput(dbPath string) {}

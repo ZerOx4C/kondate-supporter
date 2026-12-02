@@ -1,0 +1,9 @@
+# ビルドに要らないものを送らない。dataを除くのは、手元のDBをイメージに入れないため。
+.git
+.claude
+.dev-flow
+bin
+data
+docs
+scripts
+*.md

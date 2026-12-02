@@ -3,14 +3,14 @@
 ## 技術スタック(変更不可)
 
 - バックエンド: Go + 標準 `net/http` のみ(Gin/Echo等のWebフレームワークは導入しない)
-- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要。`mattn/go-sqlite3` はRaspberryPi Zero向けクロスコンパイルが煩雑になるため不採用)
+- DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker・Windows向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)
 - フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツール・SPA化なし)
 
 ## 方針
 
 - 依頼に無い機能・将来のための抽象化を先取りしない(旧実装が肥大化して完成しなかった反省)
 - 個人利用専用。チーム開発・外部公開向けの仕組み(認証・HTTPS・CSRF対策等)は作らない
-- RaspberryPi Zeroのメモリ制約を意識する。外部依存を追加する前に標準ライブラリで実現できないか検討する
+- 外部依存を追加する前に標準ライブラリで実現できないか検討する
 
 ## バックエンド
 
