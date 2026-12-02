@@ -30,9 +30,9 @@
 
 ## 動作確認用プレビュー
 
-- プレビューは必ず `preview_start` 経由(`scripts/preview-server.ps1`)で起動し、手で `go build` して別名のexeを作らない。スクリプトが前回のプレビュー用サーバーを止めてから固定パスへビルドする
+- プレビューは必ず `preview_start` 経由(`scripts/preview-server.ps1`)で起動し、手で `go build` して別名のexeを作らない。スクリプトが同じworktreeの前回のプレビュー用サーバーを止めてから固定パスへビルドする
 - プレビューは `DEV_MODE=1` で画面ファイルをディスクから直接配信するため、HTML/JSの変更は再起動なしで反映される。Goコードの変更は `preview_start` し直す
 - `scripts/*.ps1` は日本語コメントを含むため、UTF-8 BOM付きで保存する(Windows PowerShell 5.1はBOMなしをANSIで読み、行末が壊れて直後の行までコメント扱いになる)
-- 開発用のサーバー(`make run`、`:8082`、`data/kondate.db`)とは分けてあり、プレビューは `.claude/launch.json` により `:8081` / `data/kondate-preview.db` を使う
+- 開発用のサーバー(`make run`、`:8082`、`data/kondate.db`)とは分けてあり、プレビューは `.claude/launch.json` により `data/kondate-preview.db` を使い、ポートは `:8081` が空いていればそれを、埋まっていれば空きポートを使う(`autoPort`)。実際のポートは `preview_start` の結果で確かめる
 - ファイルの保存先(レシピ画像など)を足すときは、プレビュー側も開発用と分ける(旧実装で分けておらず事故があった)
-- 確認が終わったら `preview_stop` で必ず止める(次にプレビューを使う作業がポートを取れなくなるため)
+- 確認が終わったら `preview_stop` で必ず止める(残ったサーバーがポートとメモリを占め続けるため)

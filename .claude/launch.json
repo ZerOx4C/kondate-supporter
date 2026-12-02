@@ -6,6 +6,7 @@
       "runtimeExecutable": "powershell",
       "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\\preview-server.ps1"],
       "port": 8081,
+      "autoPort": true,
       "env": {
         "KONDATE_ADDR": ":8081",
         "DEV_MODE": "1",

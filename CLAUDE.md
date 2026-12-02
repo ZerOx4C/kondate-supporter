@@ -26,5 +26,4 @@
 
 並行時の制約:
 
-- previewは `:8081` 固定で、`scripts/preview-server.ps1` が起動時に既存のpreviewプロセスを止める。ポートが重ならないよう直すまでは、previewで動作確認するタスクを同時に1つだけ動かす
 - `internal/db/migrations/` の4桁連番を足すタスクは、同時に1つだけ動かす
