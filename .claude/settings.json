@@ -1,8 +1,0 @@
-{
-  "model": "sonnet",
-  "permissions": {
-    "allow": [
-      "mcp__ccd_session_mgmt__set_session_title"
-    ]
-  }
-}
