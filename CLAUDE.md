@@ -67,3 +67,18 @@
 ## 動作検証
 
 preview系ツールは `.claude/launch.json` により `:8081` / `data/kondate-preview.db` を使い、ユーザーの開発サーバー(`make run`, `:8082`, `data/kondate.db`)と分離済み。ファイル保存先(レシピ画像など)を追加する場合はpreview側も分離すること(旧実装で未分離による事故あり)。previewで起動したサーバーは、検証が終わったら `preview_stop` で必ず止める(次のセッションがポートを取れなくなるため)。
+
+## プロジェクト設定
+
+| 項目 | 内容 |
+|---|---|
+| 設計ドキュメント | [docs/architecture.md](docs/architecture.md)。現状は1〜4節、設計判断は5節「設計判断」の該当する見出しの下に書く |
+| 開発規約 | [docs/development.md](docs/development.md) |
+| 検証コマンド | `go build ./...` と `go vet ./...` |
+| 動作確認 | 画面に関わる変更は `preview_start`(`.claude/launch.json`)で起動して確かめ、終わったら `preview_stop` で止める |
+| 並行時の制約 | 下記 |
+
+並行時の制約:
+
+- previewは `:8081` 固定で、`scripts/preview-server.ps1` が起動時に既存のpreviewプロセスを止める。ポートが重ならないよう直すまでは、previewで動作確認するタスクを同時に1つだけ動かす
+- `internal/db/migrations/` の4桁連番を足すタスクは、同時に1つだけ動かす
