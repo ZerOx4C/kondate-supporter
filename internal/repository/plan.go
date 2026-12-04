@@ -18,8 +18,8 @@ func NewPlanRepository(db *sql.DB) *PlanRepository {
 }
 
 // planColumns はmodel.Planの各フィールドに対応するSELECT/RETURNING列。
-// 末尾の2つは、削除状態の材料(名前・番号順)と追加した材料(保存した順)のJSON配列で、無ければ"[]"。scanPlanが読む。
-const planColumns = `id, date, meal, recipe_id, memo, servings,
+// 末尾の2つ(markerの後)は、削除状態の材料(名前・番号順)と追加した材料(保存した順)のJSON配列で、無ければ"[]"。scanPlanが読む。
+const planColumns = `id, date, meal, recipe_id, memo, servings, marker,
 	(SELECT json_group_array(json_object('name', r.name, 'occurrence', r.occurrence) ORDER BY r.name, r.occurrence)
 		FROM plan_removed_ingredients r WHERE r.plan_id = plans.id),
 	(SELECT json_group_array(json_object('name', a.name, 'quantity', a.quantity, 'format', a.format,
@@ -29,7 +29,7 @@ const planColumns = `id, date, meal, recipe_id, memo, servings,
 func scanPlan(row interface{ Scan(...any) error }) (model.Plan, error) {
 	var e model.Plan
 	var removed, added string
-	if err := row.Scan(&e.ID, &e.Date, &e.Meal, &e.RecipeID, &e.Memo, &e.Servings, &removed, &added); err != nil {
+	if err := row.Scan(&e.ID, &e.Date, &e.Meal, &e.RecipeID, &e.Memo, &e.Servings, &e.Marker, &removed, &added); err != nil {
 		return e, err
 	}
 	if err := json.Unmarshal([]byte(removed), &e.IngredientChanges.Removed); err != nil {
@@ -64,7 +64,7 @@ func (r *PlanRepository) List(ctx context.Context, from, to string) ([]model.Pla
 	return plans, rows.Err()
 }
 
-// Get は行idを返す。メモの行もそのまま返す。行が無ければErrNotFoundを返す。
+// Get は行idを返す。メモ・目印の行もそのまま返す。行が無ければErrNotFoundを返す。
 func (r *PlanRepository) Get(ctx context.Context, id int64) (model.Plan, error) {
 	e, err := scanPlan(r.db.QueryRowContext(ctx,
 		`SELECT `+planColumns+` FROM plans WHERE id = ?`, id))
@@ -110,6 +110,45 @@ func (r *PlanRepository) AddMemo(ctx context.Context, date, meal *string, memo s
 		return err
 	})
 	return e, err
+}
+
+// AddMarker はdateとmealの帯の0始まりのindex番目に種類markerの目印を置き、置いた行を返す。
+// 同じ種類の既存の行は、日付によらず同じトランザクションで先に消す。置く位置の決め方はAddと同じ。
+func (r *PlanRepository) AddMarker(ctx context.Context, date, meal *string, marker string, index int) (model.Plan, error) {
+	var e model.Plan
+	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plans WHERE marker = ?`, marker); err != nil {
+			return err
+		}
+		pos, err := slotPosition(ctx, tx, date, meal, index, 0)
+		if err != nil {
+			return err
+		}
+		e, err = scanPlan(tx.QueryRowContext(ctx,
+			`INSERT INTO plans (date, meal, position, marker) VALUES (?, ?, ?, ?)
+			RETURNING `+planColumns, date, meal, pos, marker))
+		return err
+	})
+	return e, err
+}
+
+// ListMarkers は置いた目印の行を返す。種類ごとに1行までなので、多くても2行。0件のときは空スライスを返す。
+func (r *PlanRepository) ListMarkers(ctx context.Context) ([]model.Plan, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+planColumns+` FROM plans WHERE marker IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	plans := []model.Plan{}
+	for rows.Next() {
+		e, err := scanPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, e)
+	}
+	return plans, rows.Err()
 }
 
 // slotPosition はdateとmealのエリアの0始まりのindex番目に入れるためのpositionを返す。index番目以降の行は1つずつずらす。
@@ -167,7 +206,7 @@ func (r *PlanRepository) Swap(ctx context.Context, fromDate, fromMeal, toDate, t
 	return err
 }
 
-// UpdateMemo はメモの行idの文を書き換え、書き換えた行を返す。行が無いときとレシピの行のときはErrNotFoundを返す。
+// UpdateMemo はメモの行idの文を書き換え、書き換えた行を返す。行が無いときとレシピ・目印の行のときはErrNotFoundを返す。
 func (r *PlanRepository) UpdateMemo(ctx context.Context, id int64, memo string) (model.Plan, error) {
 	e, err := scanPlan(r.db.QueryRowContext(ctx,
 		`UPDATE plans SET memo = ? WHERE id = ? AND memo IS NOT NULL RETURNING `+planColumns, memo, id))
@@ -178,7 +217,7 @@ func (r *PlanRepository) UpdateMemo(ctx context.Context, id int64, memo string) 
 }
 
 // UpdateServings はレシピの行idの献立の人数を書き換え、書き換えた行を返す。servingsがnilならレシピの人数に戻す。
-// 行が無いときとメモの行のときはErrNotFoundを返す。
+// 行が無いときとメモ・目印の行のときはErrNotFoundを返す。
 func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings *int64) (model.Plan, error) {
 	e, err := scanPlan(r.db.QueryRowContext(ctx,
 		`UPDATE plans SET servings = ? WHERE id = ? AND recipe_id IS NOT NULL RETURNING `+planColumns, servings, id))
@@ -189,7 +228,7 @@ func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings 
 }
 
 // UpdateIngredientChanges はレシピの行idの材料の変更を丸ごと置き換え、置き換えた行を返す。
-// addedは並び順どおりに保存する。行が無いときとメモの行のときはErrNotFoundを返す。
+// addedは並び順どおりに保存する。行が無いときとメモ・目印の行のときはErrNotFoundを返す。
 func (r *PlanRepository) UpdateIngredientChanges(ctx context.Context, id int64, removed []model.RemovedIngredient, added []model.Ingredient) (model.Plan, error) {
 	var e model.Plan
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {

@@ -22,6 +22,7 @@ type planRequest struct {
 	Meal     *string `json:"meal"`
 	RecipeID *int64  `json:"recipe_id"`
 	Memo     *string `json:"memo"`
+	Marker   *string `json:"marker"`
 	Index    int     `json:"index"`
 }
 
@@ -54,14 +55,22 @@ func (h *PlanHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
 		return
 	}
-	// レシピかメモのどちらか一方だけを受ける
-	if (req.RecipeID == nil) == (req.Memo == nil) {
+	// レシピ・メモ・目印のちょうど1つだけを受ける
+	n := 0
+	for _, set := range []bool{req.RecipeID != nil, req.Memo != nil, req.Marker != nil} {
+		if set {
+			n++
+		}
+	}
+	if n != 1 || (req.Marker != nil && *req.Marker != service.MarkerInventory && *req.Marker != service.MarkerShopping) {
 		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
 		return
 	}
 	var e model.Plan
 	var err error
-	if req.Memo != nil {
+	if req.Marker != nil {
+		e, err = h.svc.AddMarker(r.Context(), req.Date, req.Meal, *req.Marker, req.Index)
+	} else if req.Memo != nil {
 		e, err = h.svc.AddMemo(r.Context(), req.Date, req.Meal, *req.Memo, req.Index)
 	} else {
 		e, err = h.svc.Add(r.Context(), req.Date, req.Meal, *req.RecipeID, req.Index)
@@ -71,6 +80,16 @@ func (h *PlanHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, e)
+}
+
+// Markers は置いた目印を種類ごとに返す。
+func (h *PlanHandler) Markers(w http.ResponseWriter, r *http.Request) {
+	m, err := h.svc.Markers(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
 }
 
 type planMoveRequest struct {

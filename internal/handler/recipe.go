@@ -457,7 +457,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrNameRequired), errors.Is(err, service.ErrServingsInvalid), errors.Is(err, service.ErrImportEmpty),
 		errors.Is(err, service.ErrDateInvalid), errors.Is(err, service.ErrPeriodInvalid),
 		errors.Is(err, service.ErrMealInvalid), errors.Is(err, service.ErrMemoRequired),
-		errors.Is(err, service.ErrPlanServingsInvalid), errors.Is(err, service.ErrSwapSameArea),
+		errors.Is(err, service.ErrPlanServingsInvalid), errors.Is(err, service.ErrSwapSameArea), errors.Is(err, service.ErrMarkerArea),
 		errors.Is(err, service.ErrPrepTodoRequestInvalid), errors.Is(err, service.ErrBodiesInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &importErr), errors.As(err, &ingErr), errors.As(err, &invErr):

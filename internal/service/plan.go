@@ -17,11 +17,13 @@ var (
 
 	ErrSwapSameArea = errors.New("入れ替え元と入れ替え先が同じです")
 
-	ErrMemoRequired =errors.New("メモを入力してください")
+	ErrMemoRequired = errors.New("メモを入力してください")
 
 	ErrPlanServingsInvalid = errors.New("人数は1〜99の整数にしてください")
 
 	ErrPlanNotFound = errors.New("献立に置いたものが見つかりません")
+
+	ErrMarkerArea = errors.New("在庫確認と買い物は日付の朝・昼・夜にだけ置けます")
 )
 
 const dateLayout = "2006-01-02"
@@ -33,7 +35,17 @@ const (
 
 	// mealCandidate は日付の無い行だけが取る、献立の候補を表すmeal。
 	mealCandidate = "candidate"
+
+	// MarkerInventory・MarkerShopping は目印の種類。在庫確認と買い物。
+	MarkerInventory = "inventory"
+	MarkerShopping  = "shopping"
 )
+
+// PlanMarkers は置いた目印を種類ごとに持つ。置いていない種類はnil。
+type PlanMarkers struct {
+	Inventory *model.Plan `json:"inventory"`
+	Shopping  *model.Plan `json:"shopping"`
+}
 
 type PlanService struct {
 	repo *repository.PlanRepository
@@ -59,7 +71,7 @@ func (s *PlanService) List(ctx context.Context, from, to string) ([]model.Plan, 
 	return s.repo.List(ctx, from, to)
 }
 
-// Get は置いた行idを返す。メモの行もそのまま返す。
+// Get は置いた行idを返す。メモ・目印の行もそのまま返す。
 func (s *PlanService) Get(ctx context.Context, id int64) (model.Plan, error) {
 	e, err := s.repo.Get(ctx, id)
 	if errors.Is(err, repository.ErrNotFound) {
@@ -122,11 +134,67 @@ func (s *PlanService) AddMemo(ctx context.Context, date, meal *string, memo stri
 	return s.repo.AddMemo(ctx, date, meal, memo, index)
 }
 
+// AddMarker はdateとmealの帯のindex番目に種類markerの目印を置き、同じ種類の既存の目印を(日付によらず)外す。
+// markerはMarkerInventoryかMarkerShoppingで、呼び出し側で検査済みとする。置けるのは日付の朝・昼・夜だけ。
+// indexが負なら先頭に置く。
+func (s *PlanService) AddMarker(ctx context.Context, date, meal *string, marker string, index int) (model.Plan, error) {
+	if date == nil || !isDateMeal(meal) {
+		return model.Plan{}, ErrMarkerArea
+	}
+	if _, err := checkArea(date, meal); err != nil {
+		return model.Plan{}, err
+	}
+	if index < 0 {
+		index = 0
+	}
+	return s.repo.AddMarker(ctx, date, meal, marker, index)
+}
+
+// isDateMeal はmealが日付の行の朝・昼・夜のどれかかを返す。
+func isDateMeal(meal *string) bool {
+	if meal == nil {
+		return false
+	}
+	switch *meal {
+	case mealBreakfast, mealLunch, mealDinner:
+		return true
+	}
+	return false
+}
+
+// Markers は置いた目印を種類ごとに返す。
+func (s *PlanService) Markers(ctx context.Context) (PlanMarkers, error) {
+	var m PlanMarkers
+	plans, err := s.repo.ListMarkers(ctx)
+	if err != nil {
+		return m, err
+	}
+	for i := range plans {
+		switch *plans[i].Marker {
+		case MarkerInventory:
+			m.Inventory = &plans[i]
+		case MarkerShopping:
+			m.Shopping = &plans[i]
+		}
+	}
+	return m, nil
+}
+
 // Move は置いた行idをdateとmealのエリアのindex番目へ動かす。indexは動かす行を除いた並びでの位置で、負なら先頭になる。
 func (s *PlanService) Move(ctx context.Context, id int64, date, meal *string, index int) (model.Plan, error) {
 	meal, err := checkArea(date, meal)
 	if err != nil {
 		return model.Plan{}, err
+	}
+	// 目印の行は毎日・候補へ動かせない。行が無いときはrepo.Moveが見つからない誤りを返す
+	if date == nil {
+		cur, err := s.repo.Get(ctx, id)
+		if err == nil && cur.Marker != nil {
+			return model.Plan{}, ErrMarkerArea
+		}
+		if err != nil && !errors.Is(err, repository.ErrNotFound) {
+			return model.Plan{}, err
+		}
 	}
 	if index < 0 {
 		index = 0
@@ -147,7 +215,7 @@ func checkDateArea(date, meal *string) error {
 	return err
 }
 
-// Swap は2つのエリアの中身(レシピとメモの全行)をまとめて入れ替える。
+// Swap は2つのエリアの中身(レシピ・メモ・目印の全行)をまとめて入れ替える。
 // どちらも日付の行の朝・昼・夜だけで、同じエリアどうしは受け付けない。片方が空なら、もう片方の行を移すだけになる。
 func (s *PlanService) Swap(ctx context.Context, fromDate, fromMeal, toDate, toMeal *string) error {
 	if err := checkDateArea(fromDate, fromMeal); err != nil {
