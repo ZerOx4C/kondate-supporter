@@ -6,10 +6,17 @@
 // 期間選択UIは common.js の部品で、集計と共用する
 // 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・編集ボタンを出さない)と個別編集(それらを出す)と一括交換(閲覧と同じ見せ方で、候補と毎日を出さず、朝・昼・夜の帯の中身をまるごと別の帯と入れ替える)を行き来する
 // 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモの文と、レシピの人数・材料は、編集ボタンのポップアップから書き換えられる
+// 候補の枠の先頭には「ここで在庫確認」「ここまで買い物」の目印を1枚ずつ常に出す(DBには持たない)。掴んで各日付の帯へ置くと保存し、
+// 同じ種類の前の目印は日付によらず外れる。置いた目印は帯の間を動かせ、候補へ戻すと外れる。目印は日付の見出しの件数に数えない
 
 const MEALS_KEY = "kondate.plans.meals";
 const MEALS = [["breakfast", "朝"], ["lunch", "昼"], ["dinner", "夜"]];
 const MEAL_ICONS = { breakfast: "ti-haze", lunch: "ti-sun-high", dinner: "ti-moon" };
+// 目印の種類ごとのアイコンと名前。候補に出す順(在庫確認・買い物)に並べる
+const MARKERS = [
+  ["inventory", "ti-fridge", "ここで在庫確認"],
+  ["shopping", "ti-shopping-cart", "ここまで買い物"],
+];
 
 let shownMeals = new Set(MEALS.map(([meal]) => meal));
 
@@ -229,8 +236,8 @@ function updateDayCounts() {
     const toggle = section.querySelector(".plan-area-toggle");
     let label = section.querySelector(".plan-day-date").textContent;
     for (const [meal, name] of MEALS) {
-      // スケルトンを数えないよう、パネルだけを数える
-      const n = section.querySelectorAll('.plan-meal[data-meal="' + meal + '"] > .plan-panel').length;
+      // スケルトンと目印を数えないよう、レシピとメモのパネルだけを数える
+      const n = section.querySelectorAll('.plan-meal[data-meal="' + meal + '"] > .plan-panel:not(.plan-marker)').length;
       const count = toggle.querySelector('.plan-day-count[data-meal="' + meal + '"]');
       count.querySelector("span").textContent = String(n);
       count.classList.toggle("plan-day-count-zero", n === 0);
@@ -358,6 +365,41 @@ function renderServings(li) {
   view.querySelector(".plan-sr-only").textContent = "、" + label;
 }
 
+// 目印のパネル。planIdは置いた目印の行のid。候補に常に出す目印はplanIdを持たず、plan-marker-source を付ける。
+// メモと同じく押しても何も起きず、フォーカスも来ない。編集ボタン・人数・材料の印は付けない。読み上げ名は中の名前の文字
+function createMarkerPanel(kind, planId = null) {
+  const [, iconClass, label] = MARKERS.find(([k]) => k === kind);
+  const li = document.createElement("li");
+  li.className = "plan-panel plan-marker";
+  li.dataset.marker = kind;
+  if (planId === null) li.classList.add("plan-marker-source");
+  else li.dataset.planId = planId;
+  const grip = document.createElement("span");
+  grip.className = "plan-grip";
+  grip.setAttribute("aria-hidden", "true");
+  const gripIcon = document.createElement("i");
+  gripIcon.className = "ti ti-grip-vertical";
+  grip.appendChild(gripIcon);
+  grip.addEventListener("pointerdown", startPlanDrag);
+  const body = document.createElement("span");
+  body.className = "plan-panel-body";
+  body.appendChild(createThumbPlaceholder(iconClass));
+  const name = document.createElement("span");
+  name.className = "plan-name";
+  name.textContent = label;
+  body.appendChild(name);
+  li.append(grip, body);
+  return li;
+}
+
+// 候補の枠の先頭の目印。作るのは一度だけで、献立を読み直しても同じ要素を入れ直す
+const markerSources = MARKERS.map(([kind]) => createMarkerPanel(kind));
+
+// 候補の枠で、候補の目印より後ろ(候補の行の先頭)の要素。無ければnull
+function firstCandidateRow() {
+  return $("candidates").children[markerSources.length] || null;
+}
+
 // メモのパネルは移る先が無いので、リンクにもボタンにもしない。押しても何も起きない
 function createMemoPanel(memo, planId) {
   const body = document.createElement("span");
@@ -449,8 +491,7 @@ function setupMemoDialog() {
         setMemoText(editing, res.memo);
       } else {
         const res = await api("POST", "/api/plans", { date: null, meal: "candidate", memo: input.value, index: 0 });
-        const candidates = $("candidates");
-        candidates.insertBefore(createMemoPanel(res.memo, res.id), candidates.firstChild);
+        $("candidates").insertBefore(createMemoPanel(res.memo, res.id), firstCandidateRow());
         $("candidates-error").textContent = "";
       }
       saving = false;
@@ -863,8 +904,9 @@ function setupPlanEditDialog() {
     const li = take();
     if (!li) return;
     const next = li.nextElementSibling || li.previousElementSibling;
-    removePlan(li);
-    if (next) next.querySelector(".plan-edit").focus();
+    removePlan(li, "外せませんでした");
+    // 隣が目印なら編集ボタンが無いのでフォーカスを移さない
+    next?.querySelector(".plan-edit")?.focus();
   });
   servings.addEventListener("click", () => {
     const li = take();
@@ -924,6 +966,7 @@ async function loadPlans(refresh = false) {
     list.replaceChildren();
     lists.set(list.dataset.date + "/" + (list.dataset.meal || ""), list);
   }
+  $("candidates").append(...markerSources);
   if (plansRes.status === "rejected" || recipesRes.status === "rejected") {
     const reason = plansRes.status === "rejected" ? plansRes.reason : recipesRes.reason;
     $("plans-error").textContent = "献立を読み込めませんでした: " + reason.message;
@@ -933,6 +976,10 @@ async function loadPlans(refresh = false) {
   for (const plan of plansRes.value) {
     const list = lists.get((plan.date ?? "") + "/" + (plan.meal ?? ""));
     if (!list) continue;
+    if (plan.marker !== null) {
+      list.appendChild(createMarkerPanel(plan.marker, plan.id));
+      continue;
+    }
     if (plan.memo !== null) {
       list.appendChild(createMemoPanel(plan.memo, plan.id));
       continue;
@@ -964,6 +1011,8 @@ function startPlanDrag(e) {
     ghostRect = { left: grip.left, top: grip.top, width: first.right - grip.left, height: grip.height };
   }
   const placed = !bulk && panel.parentElement !== $("candidates");
+  // 目印(候補の目印と置いた目印)は毎日を置き先にしない
+  const marker = !bulk && panel.classList.contains("plan-marker");
   // 置き先は毎日と、各日付の表示している朝・昼・夜の帯。後ろに区画ごとの予備を置き、日付の見出しやエラー欄の上で
   // 離したときは区画の表示している最初の帯の先頭に入れる
   const measure = (rect, list) => ({
@@ -982,10 +1031,11 @@ function startPlanDrag(e) {
   const folded = (el) => el.closest(".plan-area").querySelector(".plan-area-toggle")?.getAttribute("aria-expanded") === "false";
   const shown = (list) => !list.classList.contains("plan-meal") || shownMeals.has(list.dataset.meal);
   // 一括交換の置き先は各日付の帯だけ。測る範囲は掴む部分の列も含めた行全体
-  const targets = Array.from(document.querySelectorAll(bulk ? "#day-areas .plan-meal" : ".plan-target .plan-list"))
+  const dayOnly = bulk || marker;
+  const targets = Array.from(document.querySelectorAll(dayOnly ? "#day-areas .plan-meal" : ".plan-target .plan-list"))
     .filter((list) => !folded(list) && shown(list))
     .map((list) => measure(bulk ? list.parentElement.getBoundingClientRect() : list.getBoundingClientRect(), list));
-  for (const section of document.querySelectorAll(bulk ? "#day-areas .plan-target" : ".plan-target")) {
+  for (const section of document.querySelectorAll(dayOnly ? "#day-areas .plan-target" : ".plan-target")) {
     if (folded(section)) continue;
     const first = Array.from(section.querySelectorAll(".plan-list")).find(shown);
     if (first) targets.push(measure(section.getBoundingClientRect(), first)); // 3つともオフの日付は区画も置き先にしない
@@ -1071,7 +1121,14 @@ function updatePlanDrag() {
     return;
   }
   target.list.classList.add("drop-target");
-  const index = target.centers.filter((c) => c < y).length;
+  if (target.list === $("candidates") && d.panel.classList.contains("plan-marker")) {
+    // 置いた目印を候補へ戻すときは外すだけで、候補の中の位置は無いので横線を出さない
+    d.drop = { target, index: null };
+    return;
+  }
+  let index = target.centers.filter((c) => c < y).length;
+  // 候補の行は候補の目印より前に入れない
+  if (target.list === $("candidates")) index = Math.max(index, markerSources.length);
   d.drop = { target, index };
   const before = target.list.children[index];
   if (before) before.classList.add("drop-before");
@@ -1100,7 +1157,39 @@ function endPlanDrag(commit) {
   planDrag = null;
   if (!commit || !d.drop) return;
   if (d.bulk) swapMeals(d.list, d.drop.target.list);
+  else if (d.panel.classList.contains("plan-marker-source")) placeMarker(d.panel.dataset.marker, d.drop.target, d.drop.index);
+  else if (d.drop.index === null) removePlan(d.panel, "動かせませんでした");
   else movePlan(d.panel, d.drop.target, d.drop.index);
+}
+
+// 候補の目印を帯のindex番目に置いてすぐ出し、保存する。候補の目印はそのまま残す。成功したら同じ種類の前の目印を画面から取り除き、
+// 失敗したら置いたパネルを取り除いて候補の見出しの下に理由を出す。
+// APIは同じ種類の前の行を消してから入れるので、前の目印が同じ帯の手前にあれば送る位置を1つ前にする
+async function placeMarker(kind, target, index) {
+  const old = document.querySelector('#day-areas .plan-marker[data-marker="' + kind + '"]');
+  const sendIndex = old && old.parentElement === target.list && Array.prototype.indexOf.call(target.list.children, old) < index ? index - 1 : index;
+  const panel = createMarkerPanel(kind, "");
+  $("candidates-error").textContent = "";
+  target.section.querySelector(".error").textContent = "";
+  target.list.insertBefore(panel, target.list.children[index] || null);
+  saving = true;
+  try {
+    const res = await api("POST", "/api/plans", {
+      date: dateOf(target.list),
+      meal: mealOf(target.list),
+      marker: kind,
+      index: sendIndex,
+    });
+    panel.dataset.planId = res.id;
+    for (const el of document.querySelectorAll('#day-areas .plan-marker[data-marker="' + kind + '"]')) {
+      if (el !== panel) el.remove();
+    }
+  } catch (err) {
+    panel.remove();
+    $("candidates-error").textContent = "動かせませんでした: " + err.message;
+  } finally {
+    saving = false;
+  }
 }
 
 // 一括交換。2つの帯の中身をすぐ入れ替えて保存し、失敗したら元に戻して、移動元の日付の見出しの下に理由を出す。
@@ -1147,7 +1236,9 @@ async function movePlan(panel, target, index) {
   const fromIndex = Array.prototype.indexOf.call(fromList.children, panel);
   const sameList = fromList === target.list;
   if (sameList && (index === fromIndex || index === fromIndex + 1)) return;
-  const sendIndex = sameList && index > fromIndex ? index - 1 : index;
+  // 候補の行の位置は候補の目印を数えない(候補の中の並べ替えは無いので sameList にはならない)
+  const sendIndex = target.list === $("candidates") ? index - markerSources.length
+    : sameList && index > fromIndex ? index - 1 : index;
   const fromError = fromList.closest(".plan-area").querySelector(".error");
   const toError = target.section.querySelector(".error");
   fromError.textContent = "";
@@ -1171,8 +1262,9 @@ async function movePlan(panel, target, index) {
   }
 }
 
-// パネルをすぐ取り除いて献立から外し、失敗したら元の位置へ戻す。候補には足さない。編集ポップアップの「削除する」から呼ぶ
-async function removePlan(panel) {
+// パネルをすぐ取り除いて献立から外し、失敗したら元の位置へ戻して、元の区画の見出しの下に「failText: 理由」を出す。候補には足さない。
+// 編集ポップアップの「削除する」と、置いた目印を候補へ戻すドラッグから呼ぶ
+async function removePlan(panel, failText) {
   const fromList = panel.parentElement;
   const origNext = panel.nextSibling;
   const fromError = fromList.closest(".plan-area").querySelector(".error");
@@ -1185,7 +1277,7 @@ async function removePlan(panel) {
   } catch (err) {
     fromList.insertBefore(panel, origNext);
     updateDayCounts();
-    fromError.textContent = "外せませんでした: " + err.message;
+    fromError.textContent = failText + ": " + err.message;
   } finally {
     saving = false;
   }
