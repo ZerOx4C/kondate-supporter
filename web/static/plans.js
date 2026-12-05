@@ -5,7 +5,7 @@
 // 端末の今日の日付の見出しは強調する
 // 期間選択UIは common.js の部品
 // 期間の下の行の切り替えボタンで、閲覧(既定。候補・掴む部分・編集ボタンを出さない)と個別編集(それらを出す)と一括交換(閲覧と同じ見せ方で、候補と毎日を出さず、朝・昼・夜の帯の中身をまるごと別の帯と入れ替える)を行き来する
-// 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモの文と、レシピの人数・材料は、編集ボタンのポップアップから書き換えられる
+// 候補の見出しのボタンでメモを候補の先頭に足せる。メモのパネルもレシピのパネルと同じく動かせ、外せ、件数に数える。メモの文と材料、レシピの人数・材料は、編集ボタンのポップアップから書き換えられる
 // 候補の枠の先頭には「ここで在庫確認」「ここまで買い物」の目印を1枚ずつ常に出す(DBには持たない)。掴んで各日付の帯へ置くと保存し、
 // 同じ種類の前の目印は日付によらず外れる。置いた目印は帯の間を動かせ、候補へ戻すと外れる。目印は日付の見出しの件数に数えない
 
@@ -311,7 +311,7 @@ function createRecipePanel(recipe, plan) {
   name.className = "plan-name";
   name.textContent = recipe.name;
   link.appendChild(name);
-  link.appendChild(createIngredientsMark());
+  link.appendChild(createIngredientsMark("材料を変更"));
   // レシピの人数が0(未設定)のときは、元の人数が無く量を換算できないので人数は出さない
   if (recipe.servings > 0) link.appendChild(createServingsView());
   const li = createPanelBase(plan.id, recipe.name, link);
@@ -400,16 +400,19 @@ function firstCandidateRow() {
   return $("candidates").children[markerSources.length] || null;
 }
 
-// メモのパネルは移る先が無いので、リンクにもボタンにもしない。押しても何も起きない
-function createMemoPanel(memo, planId) {
+// メモのパネルは移る先が無いので、リンクにもボタンにもしない。押しても何も起きない。
+// 材料を設定した印は本体の右端に置く。ingredientChangesは応答の ingredient_changes(メモでは removed は常に空)
+function createMemoPanel(memo, planId, ingredientChanges) {
   const body = document.createElement("span");
   body.className = "plan-panel-body";
   body.appendChild(createThumbPlaceholder("ti-note"));
   const name = document.createElement("span");
   name.className = "plan-name";
-  body.appendChild(name);
+  body.append(name, createIngredientsMark("材料を設定"));
   const li = createPanelBase(planId, memo, body);
+  li.dataset.ingredientChanges = JSON.stringify(ingredientChanges);
   setMemoText(li, memo);
+  renderIngredientsMark(li);
   return li;
 }
 
@@ -491,7 +494,7 @@ function setupMemoDialog() {
         setMemoText(editing, res.memo);
       } else {
         const res = await api("POST", "/api/plans", { date: null, meal: "candidate", memo: input.value, index: 0 });
-        $("candidates").insertBefore(createMemoPanel(res.memo, res.id), firstCandidateRow());
+        $("candidates").insertBefore(createMemoPanel(res.memo, res.id, res.ingredient_changes), firstCandidateRow());
         $("candidates-error").textContent = "";
       }
       saving = false;
@@ -631,30 +634,35 @@ function occurrencesOf(ingredients) {
   });
 }
 
+function isMemoPanel(li) {
+  return "memo" in li.dataset;
+}
+
 // 材料の変更が効いているか。追加が1件以上あるか、レシピに今ある組を削除状態にしているとき。
-// レシピに無い組は集計・詳細と同じく無視する
+// レシピに無い組は集計・詳細と同じく無視する。メモは削除状態を持たないので追加だけで決まる
 function ingredientsChanged(li) {
   const changes = ingredientChangesOf(li);
   if (changes.added.length > 0) return true;
+  if (isMemoPanel(li)) return false;
   const recipe = recipesById.get(Number(li.dataset.recipeId));
   const occurrences = occurrencesOf(recipe.ingredients);
   return recipe.ingredients.some((i, index) =>
     changes.removed.some((r) => r.name === i.name && r.occurrence === occurrences[index]));
 }
 
-// 材料を変更した印(全モード共通)。人数と同じくリンクの中に入れ、読み上げ名は見えない文字で持つ。
-// 要素は常に作り、出す・出さないはhiddenだけで切り替える
-function createIngredientsMark() {
+// 材料の印(全モード共通)。レシピのパネルは人数と同じくリンクの中に、メモのパネルは本体の中に入れ、読み上げ名は見えない文字で持つ。
+// textはtitleと読み上げ名の文(レシピは「材料を変更」、メモは「材料を設定」)。要素は常に作り、出す・出さないはhiddenだけで切り替える
+function createIngredientsMark(text) {
   const mark = document.createElement("span");
   mark.className = "plan-ingredients-mark";
-  mark.title = "材料を変更";
+  mark.title = text;
   mark.hidden = true;
   const icon = document.createElement("i");
   icon.className = "ti ti-carrot";
   icon.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "plan-sr-only";
-  label.textContent = "、材料を変更";
+  label.textContent = "、" + text;
   mark.append(icon, label);
   return mark;
 }
@@ -664,7 +672,7 @@ function renderIngredientsMark(li) {
 }
 
 // 献立だけの材料を変えるダイアログ。レシピの材料は書き換えられない行で並べ、削除ボタンで削除状態を切り替える。
-// 足す材料は別のパネルに入力欄の行で並べる。保存の結果を待ってから閉じ、失敗したら理由を出して入力を残す。
+// 足す材料は別のパネルに入力欄の行で並べる。メモで開いたときはレシピの材料の区画を出さず、削除状態は空で送る。保存の結果を待ってから閉じ、失敗したら理由を出して入力を残す。
 // 外側のタップでは閉じず、キャンセルとEscは確認なしで破棄する。送信中は閉じない。変わっていない保存は送らずに閉じる
 let openIngredientsDialog = () => {};
 
@@ -794,17 +802,22 @@ function setupIngredientsDialog() {
 
   openIngredientsDialog = (li) => {
     target = li;
-    const recipe = recipesById.get(Number(li.dataset.recipeId));
     const changes = ingredientChangesOf(li);
-    const planServings = planServingsOf(li);
     error.textContent = "";
     setDisabled(false);
-    const occurrences = occurrencesOf(recipe.ingredients);
-    recipeList.replaceChildren(...recipe.ingredients.map((i, index) => {
-      const occurrence = occurrences[index];
-      const removed = changes.removed.some((r) => r.name === i.name && r.occurrence === occurrence);
-      return createRecipeRow(i, occurrence, removed, recipe, planServings);
-    }));
+    const memo = isMemoPanel(li);
+    recipeList.hidden = memo;
+    recipeList.replaceChildren();
+    if (!memo) {
+      const recipe = recipesById.get(Number(li.dataset.recipeId));
+      const planServings = planServingsOf(li);
+      const occurrences = occurrencesOf(recipe.ingredients);
+      recipeList.replaceChildren(...recipe.ingredients.map((i, index) => {
+        const occurrence = occurrences[index];
+        const removed = changes.removed.some((r) => r.name === i.name && r.occurrence === occurrence);
+        return createRecipeRow(i, occurrence, removed, recipe, planServings);
+      }));
+    }
     addedList.replaceChildren();
     for (const i of changes.added) {
       addAddedRow(i.name, formatAmount(i.format, i.quantity), formatAmount(i.reference_format, i.reference_quantity));
@@ -868,6 +881,7 @@ function setupPlanEditDialog() {
   const servings = $("plan-edit-servings");
   const ingredients = $("plan-edit-ingredients");
   const memo = $("plan-edit-memo");
+  const memoIngredients = $("plan-edit-memo-ingredients");
   const cancel = $("plan-edit-cancel");
   let target = null;
 
@@ -890,12 +904,13 @@ function setupPlanEditDialog() {
 
   openPlanEditDialog = (li) => {
     target = li;
-    const isMemo = "memo" in li.dataset;
+    const isMemo = isMemoPanel(li);
     const name = isMemo ? li.dataset.memo : recipesById.get(Number(li.dataset.recipeId)).name;
     dialog.setAttribute("aria-label", "「" + name + "」を編集");
     servings.hidden = isMemo || recipeServingsOf(li) <= 0;
     ingredients.hidden = isMemo;
     memo.hidden = !isMemo;
+    memoIngredients.hidden = !isMemo;
     dialog.showModal();
     cancel.focus();
   };
@@ -919,6 +934,10 @@ function setupPlanEditDialog() {
   memo.addEventListener("click", () => {
     const li = take();
     if (li) openMemoDialog(li);
+  });
+  memoIngredients.addEventListener("click", () => {
+    const li = take();
+    if (li) openIngredientsDialog(li);
   });
   cancel.addEventListener("click", closeOnly);
   dialog.addEventListener("cancel", (e) => {
@@ -981,7 +1000,7 @@ async function loadPlans(refresh = false) {
       continue;
     }
     if (plan.memo !== null) {
-      list.appendChild(createMemoPanel(plan.memo, plan.id));
+      list.appendChild(createMemoPanel(plan.memo, plan.id, plan.ingredient_changes));
       continue;
     }
     const recipe = recipesById.get(plan.recipe_id);

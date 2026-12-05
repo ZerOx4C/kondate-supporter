@@ -50,8 +50,9 @@
   body:is([data-mode="view"], [data-mode="bulk"]) .plan-panel { overflow: hidden; }
   body[data-mode="bulk"] #daily-area { display: none; }
   /* 人数の表示はリンクの中にあるので、リンクの高さいっぱいに伸ばし、あるパネルだけリンクの右の余白を外して、右端(個別編集では編集ボタンの手前)まで塗る */
-  .plan-panel-link > span.plan-servings, .plan-panel-link > span.plan-ingredients-mark { align-self: stretch; }
-  .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark:not([hidden])) { padding-right: 0; }
+  .plan-panel-link > span.plan-servings, :is(.plan-panel-link, .plan-panel-body) > span.plan-ingredients-mark { align-self: stretch; }
+  .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark:not([hidden])),
+  .plan-panel-body:has(> span.plan-ingredients-mark:not([hidden])) { padding-right: 0; }
   .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .period-options-left { display: flex; gap: 0.5rem; }
   #mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
@@ -203,6 +204,7 @@
     <button type="button" id="plan-edit-servings"><i class="ti ti-user" aria-hidden="true"></i>人数を変更する</button>
     <button type="button" id="plan-edit-ingredients"><i class="ti ti-carrot" aria-hidden="true"></i>材料を変更する</button>
     <button type="button" id="plan-edit-memo"><i class="ti ti-note" aria-hidden="true"></i>メモを変更する</button>
+    <button type="button" id="plan-edit-memo-ingredients"><i class="ti ti-carrot" aria-hidden="true"></i>材料を設定する</button>
     <button type="button" id="plan-edit-cancel">キャンセル</button>
   </div>
 </dialog>
