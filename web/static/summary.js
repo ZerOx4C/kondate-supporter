@@ -3,6 +3,7 @@
 // 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は調整モード以外では出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
 // 表示モードは集計・調整・買い物リストの3つ。集計モードでは在庫(GET /api/inventory)との差分を量の右に出し、買い物リストモードでは在庫の足りない材料だけを足りない量で出す。
 // 切り替えボタンの右隣の「買い物リストをコピー」は、どのモードでも買い物リストモードの表と同じ行を「材料名 量」の1行ずつにしてクリップボードへ写す
+// 内訳の各行の編集ボタンは plan-edit.js の部品(献立と共用)を開く。保存・削除が成功したら前の表示を残して集計を読み直し、同じ内訳を開き直す
 
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
@@ -278,6 +279,8 @@ function applyHidden(group, hidden) {
 }
 
 let loading = false;
+// plan-edit.js の部品が保存・削除を送っている間
+let saving = false;
 // 一度でも読み込めたか。開いたときの読み込み中と、読み込みに失敗したときは false で、買い物リストもコピーできない
 let summaryLoaded = false;
 
@@ -323,7 +326,8 @@ function renderRange(range) {
   line.hidden = false;
 }
 
-// refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
+// refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す。
+// 返り値は、読み込めたら "ok"、失敗したら "failed"、後から始めた読み込みに追い越されたら null
 async function loadSummary(refresh = false) {
   const seq = ++loadSeq;
   loading = true;
@@ -333,13 +337,13 @@ async function loadSummary(refresh = false) {
     api("GET", "/api/ingredient-settings"),
     api("GET", "/api/inventory"),
   ]);
-  if (seq !== loadSeq) return;
+  if (seq !== loadSeq) return null;
   loading = false;
   $("summary-skeleton").hidden = true;
   const failed = [rangeRes, recipesRes, settingsRes, inventoryRes].find((res) => res.status === "rejected");
   if (failed && refresh && summaryLoaded) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
-    return;
+    return "failed";
   }
   summaryLoaded = !failed;
   if (orderDrag) endOrderDrag(false);
@@ -359,7 +363,7 @@ async function loadSummary(refresh = false) {
   updateWarning();
   if (failed) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
-    return;
+    return "failed";
   }
   $("summary-error").textContent = "";
 
@@ -369,7 +373,7 @@ async function loadSummary(refresh = false) {
   if (range.message) {
     rangeMessage = range.message;
     renderTable();
-    return;
+    return "ok";
   }
   rangeDays = range.days;
   const settingsByName = new Map(settingsRes.value.map((s) => [s.name, s]));
@@ -377,6 +381,7 @@ async function loadSummary(refresh = false) {
   currentGroups = collectIngredients(range.plans, recipesById, range.days, buildConversions(recipesRes.value), settingsByName);
   unsetEntries = collectUnsetPlans(range.plans, recipesById);
   renderTable();
+  return "ok";
 }
 
 function createBreakdownCell(label, onClick) {
@@ -423,9 +428,7 @@ function createUnsetRow() {
 }
 
 function openUnsetBreakdown() {
-  $("breakdown-dialog-title").textContent = "「材料を未設定の献立」の内訳";
-  $("breakdown-list").replaceChildren(...unsetEntries.map((e) => createBreakdownItem(e, "", false)));
-  $("breakdown-dialog").showModal();
+  openBreakdownOf({ unset: true });
 }
 
 // 買い物リストモードの表。非表示の材料・足りている材料・「材料を未設定の献立」の行は出さず、材料名・足りない量・内訳の3列にする
@@ -781,12 +784,53 @@ function createBreakdownItem(entry, amountText, warn) {
   if (warn) amount.appendChild(createWarningIcon());
   amount.appendChild(document.createTextNode(amountText));
   link.append(text, amount);
-  li.appendChild(link);
+  li.append(link, createEditButton(plan, recipe));
   return li;
 }
 
-// 合計に入れた分、除いた分(書式ごと)の順に「、」でつなぐ
+// 内訳の行の右端(行のリンクの外)の編集ボタン。献立の行の編集ポップアップを内訳ダイアログの上に開く
+function createEditButton(plan, recipe) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-only breakdown-edit";
+  button.dataset.planId = String(plan.id);
+  button.setAttribute("aria-haspopup", "dialog");
+  const label = "「" + (recipe ? recipe.name : plan.memo) + "」を編集";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  const icon = document.createElement("i");
+  icon.className = "ti ti-pencil";
+  icon.setAttribute("aria-hidden", "true");
+  button.appendChild(icon);
+  button.addEventListener("click", () => planEdit.open(plan, recipe, button));
+  return button;
+}
+
 function openBreakdown(group) {
+  openBreakdownOf({ name: group.name });
+}
+
+// 開いている内訳。材料の内訳は { name }(読み直すと集計行の中身が作り直されるので名前で引く)、「材料を未設定の献立」は { unset: true }。
+// 開くたびに新しく作り、読み直しの間に開き直されたかを見分ける
+let breakdownTarget = null;
+
+function openBreakdownOf(target) {
+  breakdownTarget = target;
+  fillBreakdown(breakdownTarget);
+  breakdownDialog.showModal();
+}
+
+// 内訳の見出しと行を今の集計から作る。対象が集計から無くなっていたら何もせず false を返す(非表示の材料は無くなったとみなさない)。
+// 材料の内訳の量は、合計に入れた分、除いた分(書式ごと)の順に「、」でつなぐ
+function fillBreakdown(target) {
+  if (target.unset) {
+    if (unsetEntries.length === 0) return false;
+    $("breakdown-dialog-title").textContent = "「材料を未設定の献立」の内訳";
+    $("breakdown-list").replaceChildren(...unsetEntries.map((e) => createBreakdownItem(e, "", false)));
+    return true;
+  }
+  const group = currentGroups.find((g) => g.name === target.name);
+  if (!group) return false;
   $("breakdown-dialog-title").textContent = "「" + group.name + "」の内訳";
   const items = [];
   for (const entry of group.amounts.entries.values()) {
@@ -796,14 +840,43 @@ function openBreakdown(group) {
     items.push(createBreakdownItem(entry, parts.join("、"), entry.excluded.size > 0));
   }
   $("breakdown-list").replaceChildren(...items);
-  $("breakdown-dialog").showModal();
+  return true;
+}
+
+// 内訳から保存・削除した後。前の表示を残して集計を読み直し、同じ内訳を開き直してフォーカスを同じ献立の行の編集ボタン
+// (無ければ閉じるボタン)へ移す。読み直しに失敗した・範囲が決まらなくなった・対象が集計から無くなったときは内訳を閉じる。
+// 読み直しの間に内訳を閉じた・別の内訳を開いたときは何もしない
+async function reloadAfterEdit(planId) {
+  const target = breakdownTarget;
+  const result = await loadSummary(true);
+  if (result === null || !breakdownDialog.open || breakdownTarget !== target) return;
+  if (result === "failed" || rangeMessage !== null || !fillBreakdown(target)) {
+    breakdownDialog.close();
+    return;
+  }
+  const button = $("breakdown-list").querySelector('.breakdown-edit[data-plan-id="' + planId + '"]');
+  (button ?? $("breakdown-dialog-close")).focus();
 }
 
 setupPageNav($("page-nav"));
 setupMainMenu($("menu-button"), $("main-menu"), "left");
 const breakdownDialog = $("breakdown-dialog");
 $("breakdown-dialog-close").addEventListener("click", () => breakdownDialog.close());
-onOutsideTap(breakdownDialog, () => breakdownDialog.close());
+// 上に編集ポップアップや人数・材料・メモのダイアログを開いている間は、外側のタップで内訳を閉じない(上のものだけを閉じる)
+onOutsideTap(breakdownDialog, () => {
+  if (Array.from(document.querySelectorAll("dialog[open]:not(.menu)")).every((d) => d === breakdownDialog)) breakdownDialog.close();
+});
+const planEdit = setupPlanEdit({
+  canOperate: () => !(loading || saving || orderDrag),
+  setBusy: (busy) => {
+    saving = busy;
+  },
+  onSaved: (plan) => reloadAfterEdit(plan.id),
+  onDeleted: (id) => reloadAfterEdit(id),
+  onDeleteFailed: (plan, err) => {
+    $("summary-error").textContent = "外せませんでした: " + err.message;
+  },
+});
 const modeToggle = $("mode-toggle");
 function setMode(m) {
   mode = m;
@@ -871,6 +944,6 @@ window.addEventListener("pageshow", (e) => {
 // タブやアプリから戻ったとき、献立・詳細での変更を反映する。表示モードはそのまま
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (loading || orderDrag || savingOrder || currentGroups.some((g) => g.savingUnit || g.savingHidden) || centerDialogOpen()) return;
+  if (loading || saving || orderDrag || savingOrder || currentGroups.some((g) => g.savingUnit || g.savingHidden) || centerDialogOpen()) return;
   loadSummary(true);
 });

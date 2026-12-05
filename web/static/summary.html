@@ -43,7 +43,15 @@
   :is(.summary-warning, .unset-row) { color: #8a6d00; }
   .warning-icon { color: #e0a800; margin-right: 0.3rem; vertical-align: -0.125em; }
   #breakdown-list { list-style: none; margin: 0; padding: 0; }
+  #breakdown-list li { display: flex; align-items: center; }
   #breakdown-list li + li { border-top: 1px solid #ddd; }
+  #breakdown-list .breakdown-link { flex: 1; min-width: 0; }
+  /* 内訳の行の編集ボタン。集計表の内訳ボタンと同じく枠なしで薄い色にし、押せる大きさは44px四方 */
+  .breakdown-edit { flex: none; min-height: 44px; border: none; background: none; color: #bbb; }
+  .breakdown-edit:active { background: none; color: #555; }
+  @media (hover: hover) {
+    .breakdown-edit:hover { background: none; color: #555; }
+  }
   .breakdown-link { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.3rem 0; color: inherit; text-decoration: none; }
   a.breakdown-link:active { background: #f0f0f0; }
   @media (hover: hover) {
@@ -121,6 +129,7 @@
 </dialog>
 
 <script src="common.js"></script>
+<script src="plan-edit.js"></script>
 <script src="summary.js"></script>
 </body>
 </html>
