@@ -21,7 +21,7 @@ function summaryToday(now) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() - DAY_START_HOUR);
 }
 
-// 同じ名前の中で並び順の何番目か。数え方は plans.js・summary.js・recipe.js とそろえる(変えるときは4か所を直す)
+// 同じ名前の中で並び順の何番目か。数え方は plan-edit.js・summary.js・recipe.js とそろえる(変えるときは4か所を直す)
 function occurrencesOf(ingredients) {
   const seen = new Map();
   return ingredients.map((i) => {

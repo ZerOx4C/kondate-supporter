@@ -34,7 +34,7 @@ let unsetEntries = [];
 let inventoryByName = new Map();
 
 // 献立の行の材料。レシピの材料から削除状態の組(同じ名前の中で並び順の何番目か)を除き、追加した材料を後ろに足す。
-// 番号は量・参考量に数の無い行も含めて数える(plans.js の材料のダイアログと同じ数え方)。レシピに無い組は当たる行が無いので無視する
+// 番号は量・参考量に数の無い行も含めて数える(plan-edit.js の材料のダイアログと同じ数え方)。レシピに無い組は当たる行が無いので無視する
 function planIngredients(plan, recipe) {
   const changes = plan.ingredient_changes;
   const removed = new Set(changes.removed.map((r) => r.name + "\u0000" + r.occurrence));

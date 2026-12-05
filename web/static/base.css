@@ -100,6 +100,20 @@ dialog { width: 40rem; padding: 0; border: 1px solid #999; border-radius: 8px; b
 .ingredient-row.dragging { position: relative; z-index: 1; background: #fff; border-radius: 8px; border-top-color: transparent; overflow: hidden; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
 @media (prefers-reduced-motion: reduce) { .ingredient-rows.sorting .ingredient-row:not(.dragging) { transition: none; } }
 .ingredient-add { width: 100%; border-style: dashed; }
+/* 献立の行の編集の部品(plan-edit.js)のダイアログ。献立と集計で使う */
+#plan-edit-dialog { width: 16rem; max-width: calc(100% - 2rem); }
+.plan-edit-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+#memo-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
+#memo-input { width: 100%; box-sizing: border-box; margin-bottom: 1rem; }
+#servings-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
+#servings-recipe { margin: 0 0 0.5rem; }
+.servings-stepper { display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+#servings-input { width: 4rem; text-align: center; }
+#ingredients-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
+#ingredients-add { margin-bottom: 1rem; }
+/* 献立の材料のダイアログの削除状態の行。状態は削除ボタンの aria-pressed だけに持ち、行の見た目もそこから決める */
+#ingredients-dialog .ingredient-row:has(> .ingredient-remove[aria-pressed="true"]) > span { text-decoration: line-through; color: #999; }
+#ingredients-dialog .ingredient-remove[aria-pressed="true"] { background: #fbeaec; color: #c01c28; }
 /* スケルトン(読み込み中に出す、読み込み後のおおよその形をしたグレーの帯)。大きさと並びは各画面で決める */
 .skeleton { display: block; background: #e4e4e4; border-radius: 8px; }
 @media (prefers-reduced-motion: no-preference) {

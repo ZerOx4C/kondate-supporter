@@ -26,8 +26,6 @@
   .plan-area h2 { margin: 1.5rem 0 0.5rem; font-size: 1.1rem; }
   .plan-area-heading { display: flex; align-items: center; }
   #memo-add { margin-left: auto; }
-  #memo-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
-  #memo-input { width: 100%; box-sizing: border-box; margin-bottom: 1rem; }
   .plan-area-toggle { width: 100%; justify-content: flex-start; gap: 0.5rem; padding: 0 0.5rem; font: inherit; color: inherit; background: transparent; border: none; }
   #day-areas .plan-area-toggle[aria-current="date"] { background: #eef8df; }
   .plan-day-counts { margin-left: auto; display: flex; gap: 0.75rem; font-weight: normal; }
@@ -41,8 +39,6 @@
   @media (hover: hover) {
     .plan-panel-link:hover { background: #f0f0f0; }
   }
-  #plan-edit-dialog { width: 16rem; max-width: calc(100% - 2rem); }
-  .plan-edit-actions { display: flex; flex-direction: column; gap: 0.5rem; }
   /* 表示モード(body の data-mode)。閲覧と一括交換では候補の区画・掴む部分・編集ボタンを出さない。
      一括交換はパネルの中身を閲覧と同じ見せ方にし、帯の中のパネルを1枚につないで左端に帯ごとの掴む部分を出し、毎日の区画を隠す。
      閲覧は縮小画像やリンクの背景がパネルの角丸の角にかかるので切る(編集は入る位置の横線がパネルの外に出るので切らない) */
@@ -62,15 +58,6 @@
   .plan-panel .plan-servings.changed, .plan-panel .plan-ingredients-mark { color: #1e6b2e; background: #e3f4e3; }
   .plan-ingredients-mark { flex: none; display: inline-flex; align-items: center; padding: 0 0.5rem; }
   .plan-ingredients-mark:not([hidden]) + .plan-servings { margin-left: -0.5rem; }
-  #servings-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
-  #servings-recipe { margin: 0 0 0.5rem; }
-  .servings-stepper { display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
-  #servings-input { width: 4rem; text-align: center; }
-  #ingredients-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
-  #ingredients-add { margin-bottom: 1rem; }
-  /* 削除状態の行。状態は削除ボタンの aria-pressed だけに持ち、行の見た目もそこから決める */
-  .ingredient-row:has(> .ingredient-remove[aria-pressed="true"]) > span { text-decoration: line-through; color: #999; }
-  #ingredients-dialog .ingredient-remove[aria-pressed="true"] { background: #fbeaec; color: #c01c28; }
   .plan-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .plan-grip { touch-action: none; cursor: grab; }
   .plan-panel.plan-dragging { opacity: 0.4; }
@@ -153,62 +140,6 @@
 
 <dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="import.html">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="stats.html">統計を表示する</a></li></ul></dialog>
 
-<dialog id="memo-dialog" aria-labelledby="memo-dialog-title">
-  <form id="memo-form" class="dialog-inner">
-    <h2 id="memo-dialog-title">メモを追加</h2>
-    <p class="error" id="memo-error"></p>
-    <input type="text" id="memo-input" placeholder="メモ" aria-label="メモ" autocomplete="off" enterkeyhint="done">
-    <div class="actions">
-      <button type="submit" id="memo-save" class="primary"><i class="ti ti-device-floppy" aria-hidden="true"></i>保存</button>
-      <button type="button" id="memo-cancel">キャンセル</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="servings-dialog" aria-labelledby="servings-dialog-title">
-  <form id="servings-form" class="dialog-inner">
-    <h2 id="servings-dialog-title">献立の人数</h2>
-    <p id="servings-recipe"></p>
-    <p class="error" id="servings-error"></p>
-    <div class="servings-stepper">
-      <button type="button" id="servings-minus" class="icon-only" aria-label="1人減らす" title="1人減らす"><i class="ti ti-minus" aria-hidden="true"></i></button>
-      <input type="text" id="servings-input" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="人数">
-      <button type="button" id="servings-plus" class="icon-only" aria-label="1人増やす" title="1人増やす"><i class="ti ti-plus" aria-hidden="true"></i></button>
-    </div>
-    <div class="actions">
-      <button type="submit" id="servings-save" class="primary"><i class="ti ti-device-floppy" aria-hidden="true"></i>保存</button>
-      <button type="button" id="servings-reset">戻す</button>
-      <button type="button" id="servings-cancel">キャンセル</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="ingredients-dialog" aria-labelledby="ingredients-dialog-title">
-  <form id="ingredients-form" class="dialog-inner">
-    <h2 id="ingredients-dialog-title">献立の材料</h2>
-    <p class="error" id="ingredients-error"></p>
-    <ul id="ingredients-recipe" class="ingredient-rows" aria-label="レシピの材料"></ul>
-    <ul id="ingredients-added" class="ingredient-rows" aria-label="追加する材料"></ul>
-    <button type="button" id="ingredients-add" class="ingredient-add"><i class="ti ti-plus" aria-hidden="true"></i>材料を追加</button>
-    <datalist id="ingredient-name-options"></datalist>
-    <div class="actions">
-      <button type="submit" id="ingredients-save" class="primary"><i class="ti ti-device-floppy" aria-hidden="true"></i>保存</button>
-      <button type="button" id="ingredients-cancel">キャンセル</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="plan-edit-dialog">
-  <div class="dialog-inner plan-edit-actions">
-    <button type="button" id="plan-edit-delete" class="danger"><i class="ti ti-trash" aria-hidden="true"></i>削除する</button>
-    <button type="button" id="plan-edit-servings"><i class="ti ti-user" aria-hidden="true"></i>人数を変更する</button>
-    <button type="button" id="plan-edit-ingredients"><i class="ti ti-carrot" aria-hidden="true"></i>材料を変更する</button>
-    <button type="button" id="plan-edit-memo"><i class="ti ti-note" aria-hidden="true"></i>メモを変更する</button>
-    <button type="button" id="plan-edit-memo-ingredients"><i class="ti ti-carrot" aria-hidden="true"></i>材料を設定する</button>
-    <button type="button" id="plan-edit-cancel">キャンセル</button>
-  </div>
-</dialog>
-
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-calendar-week page-title-icon" aria-hidden="true"></i>献立</h1>
   <div class="period">
@@ -258,6 +189,7 @@
 </main>
 
 <script src="common.js"></script>
+<script src="plan-edit.js"></script>
 <script src="plans.js"></script>
 </body>
 </html>
