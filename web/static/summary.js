@@ -1,5 +1,5 @@
 "use strict";
-// 集計。見出しの下に、献立と同じ期間選択UI(端末に覚えた期間を献立と共用)と、その期間の献立の材料の合計を置く。
+// 集計。見出しの下に、集計の範囲(献立に置いた「ここで在庫確認」と「ここまで買い物」の目印の間)の行と、その範囲の献立の材料の合計を置く。
 // 材料名ごとに1行にまとめ、量と参考量の単位を切り替えて合計できる(切り替えた単位・表示順・非表示はDBに材料名ごとに保存し、調整モードで、表示順はドラッグで入れ替え、非表示は目のボタンで切り替える。非表示の行は調整モード以外では出さない)。献立の行の材料は、レシピの材料から削除状態にしたものを除き、追加した材料(人数で換算しない)を足したもの。表の先頭には、その材料が1つも無い献立の件数と内訳を出す固定の行を足す(調整モードでも操作できない)。表示中の単位で書かれていない値は、全レシピの材料から求めた平均換算量で換算して合計に入れ、換算できない値は合計から除いて警告を出す。
 // 表示モードは集計・調整・買い物リストの3つ。集計モードでは在庫(GET /api/inventory)との差分を量の右に出し、買い物リストモードでは在庫の足りない材料だけを足りない量で出す。
 // 切り替えボタンの右隣の「買い物リストをコピー」は、どのモードでも買い物リストモードの表と同じ行を「材料名 量」の1行ずつにしてクリップボードへ写す
@@ -7,7 +7,10 @@
 const amountCollator = new Intl.Collator("ja");
 const MEAL_LABELS = { breakfast: "朝", lunch: "昼", dinner: "夜" };
 let loadSeq = 0;
-let periodDays = 1;
+// 毎日の行を足す日数(在庫確認の日付から買い物の日付まで、両端を含む)
+let rangeDays = 1;
+// 範囲が決まらないときに表の代わりに出す理由の文。決まっていれば null
+let rangeMessage = null;
 // 表示モード。切り替えボタンを押すたびに集計→調整→買い物リストと回す。開くたび(戻るでキャッシュから復元されたときを含む)に集計から始め、覚えない
 const MODES = [
   { key: "summary", label: "集計", icon: "ti-sum" },
@@ -69,7 +72,7 @@ try {
   // 消せなくても画面は使える
 }
 
-// 期間内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
+// 範囲内の献立の材料を、名前(完全一致)ごとにまとめる。量にも参考量にも数が無い行は足せないので入れない。
 // 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
 // (同じ行の同じ単位は1回、毎日の行も1回と数える)
 // settingsByName は DBに保存した設定 Map<材料名, { unit, sort_order, hidden }>
@@ -265,36 +268,70 @@ function applyHidden(group, hidden) {
 }
 
 let loading = false;
-let summaryLoaded = false; // 一度でも読み込めたか
-// 今の期間の集計が表に出ているか(買い物リストをコピーできるか)。開いたとき・期間を変えたときの読み込み中と、読み込みに失敗したときは false。
-// summaryLoaded とは別に持つ(期間を変えた読み込み中に読み直しが割り込んでも、前の表示を残す判定を変えないため)
-let currentPeriodLoaded = false;
+// 一度でも読み込めたか。開いたときの読み込み中と、読み込みに失敗したときは false で、買い物リストもコピーできない
+let summaryLoaded = false;
+
+const RANGE_MISSING = "「ここで在庫確認」と「ここまで買い物」を献立に置いてください";
+const RANGE_REVERSED = "「ここまで買い物」が「ここで在庫確認」より前にあります";
+
+// 目印を読み、両方あれば在庫確認の日付から買い物の日付までの献立を読む。
+// 返すのは { message } (範囲が決まらない)か { plans, days } (範囲内の行と毎日の日数)
+async function loadRange() {
+  const markers = await api("GET", "/api/plan-markers");
+  const inv = markers.inventory;
+  const shop = markers.shopping;
+  if (!inv || !shop) return { message: RANGE_MISSING };
+  // 日付が逆なら献立を読むまでもない(from > to の要求も送らない)
+  if (shop.date < inv.date) return { message: RANGE_REVERSED };
+  const plans = await api("GET", "/api/plans?from=" + inv.date + "&to=" + shop.date);
+  // 同じ帯の中の前後は並び順でしか決まらないので、献立APIの順(日付順→朝・昼・夜→並び順)の位置で比べる
+  const invIndex = plans.findIndex((p) => p.id === inv.id);
+  const shopIndex = plans.findIndex((p) => p.id === shop.id);
+  // 目印を読んでから献立を読むまでに動かされたときは、置かれていないものとして扱う
+  if (invIndex < 0 || shopIndex < 0) return { message: RANGE_MISSING };
+  if (shopIndex < invIndex) return { message: RANGE_REVERSED };
+  const inRange = plans.filter((p, i) => p.date === null ? p.meal !== "candidate" : i > invIndex && i < shopIndex);
+  const days = Math.round((parseIsoDate(shop.date) - parseIsoDate(inv.date)) / 86400000) + 1;
+  return { plans: inRange, days, inv, shop };
+}
+
+function rangeEndText(plan) {
+  return formatDay(parseIsoDate(plan.date)) + " " + MEAL_LABELS[plan.meal];
+}
+
+function renderRange(range) {
+  const line = $("summary-range");
+  if (!range.inv) {
+    line.hidden = true;
+    return;
+  }
+  const from = rangeEndText(range.inv);
+  const to = rangeEndText(range.shop);
+  line.querySelector(".summary-range-label").textContent = "集計の範囲 " + from + "から " + to + "まで";
+  line.querySelector(".summary-range-from").textContent = from;
+  line.querySelector(".summary-range-to").textContent = to;
+  line.hidden = false;
+}
 
 // refresh=true は画面を移っていない読み直し。読み込めていれば、失敗しても前の表示を残す
 async function loadSummary(refresh = false) {
   const seq = ++loadSeq;
-  if (!refresh) currentPeriodLoaded = false;
   loading = true;
-  const { start, days } = periodPicker.period();
-  periodDays = days;
-  const from = toIsoDate(start);
-  const to = toIsoDate(addDays(start, days - 1));
-  const [recipesRes, plansRes, settingsRes, inventoryRes] = await Promise.allSettled([
+  const [recipesRes, rangeRes, settingsRes, inventoryRes] = await Promise.allSettled([
     api("GET", "/api/recipes"),
-    api("GET", "/api/plans?from=" + from + "&to=" + to),
+    loadRange(),
     api("GET", "/api/ingredient-settings"),
     api("GET", "/api/inventory"),
   ]);
   if (seq !== loadSeq) return;
   loading = false;
   $("summary-skeleton").hidden = true;
-  const failed = [plansRes, recipesRes, settingsRes, inventoryRes].find((res) => res.status === "rejected");
+  const failed = [rangeRes, recipesRes, settingsRes, inventoryRes].find((res) => res.status === "rejected");
   if (failed && refresh && summaryLoaded) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
     return;
   }
   summaryLoaded = !failed;
-  currentPeriodLoaded = !failed;
   if (orderDrag) endOrderDrag(false);
 
   const table = $("summary-table");
@@ -304,8 +341,11 @@ async function loadSummary(refresh = false) {
   $("summary-empty").hidden = true;
   $("summary-all-hidden").hidden = true;
   $("summary-shopping-empty").hidden = true;
+  $("summary-range-missing").hidden = true;
+  $("summary-range").hidden = true;
   currentGroups = [];
   unsetEntries = [];
+  rangeMessage = null;
   updateWarning();
   if (failed) {
     $("summary-error").textContent = "集計を読み込めませんでした: " + failed.reason.message;
@@ -313,12 +353,19 @@ async function loadSummary(refresh = false) {
   }
   $("summary-error").textContent = "";
 
+  const range = rangeRes.value;
+  renderRange(range);
+  inventoryByName = new Map(inventoryRes.value.map((i) => [i.name, i]));
+  if (range.message) {
+    rangeMessage = range.message;
+    renderTable();
+    return;
+  }
+  rangeDays = range.days;
   const settingsByName = new Map(settingsRes.value.map((s) => [s.name, s]));
   const recipesById = new Map(recipesRes.value.map((r) => [r.id, r]));
-  const groups = collectIngredients(plansRes.value, recipesById, days, buildConversions(recipesRes.value), settingsByName);
-  currentGroups = groups;
-  unsetEntries = collectUnsetPlans(plansRes.value, recipesById);
-  inventoryByName = new Map(inventoryRes.value.map((i) => [i.name, i]));
+  currentGroups = collectIngredients(range.plans, recipesById, range.days, buildConversions(recipesRes.value), settingsByName);
+  unsetEntries = collectUnsetPlans(range.plans, recipesById);
   renderTable();
 }
 
@@ -400,6 +447,18 @@ function renderTable() {
   const table = $("summary-table");
   const body = table.querySelector("tbody");
   body.replaceChildren();
+  // 範囲が決まらないときは、どのモードでも表と警告文を出さず、理由の文だけを出す
+  const missing = $("summary-range-missing");
+  missing.hidden = rangeMessage === null;
+  missing.textContent = rangeMessage ?? "";
+  if (rangeMessage !== null) {
+    table.hidden = true;
+    $("summary-empty").hidden = true;
+    $("summary-all-hidden").hidden = true;
+    $("summary-shopping-empty").hidden = true;
+    updateWarning();
+    return;
+  }
   if (mode.key === "shopping") {
     renderShoppingTable(table, body);
     return;
@@ -689,7 +748,7 @@ function createBreakdownItem(entry, amountText, warn) {
   name.textContent = recipe.name;
   const when = document.createElement("span");
   when.className = "breakdown-when";
-  when.textContent = plan.date === null ? "毎日 ×" + periodDays + "日" : formatDay(parseIsoDate(plan.date)) + " " + MEAL_LABELS[plan.meal];
+  when.textContent = plan.date === null ? "毎日 ×" + rangeDays + "日" : formatDay(parseIsoDate(plan.date)) + " " + MEAL_LABELS[plan.meal];
   text.append(name, when);
   const amount = document.createElement("span");
   amount.className = "breakdown-amount";
@@ -757,8 +816,12 @@ function copyText(text) {
 
 $("copy-shopping").addEventListener("click", () => {
   if (orderDrag) return;
-  if (!currentPeriodLoaded) {
+  if (!summaryLoaded) {
     showToast($("toast"), "集計を読み込んでいません");
+    return;
+  }
+  if (rangeMessage !== null) {
+    showToast($("toast"), "集計の範囲が決まっていません");
     return;
   }
   const entries = shoppingEntries();
@@ -771,18 +834,15 @@ $("copy-shopping").addEventListener("click", () => {
   if (copyText(text)) showToast($("toast"), "買い物リストをコピーしました");
   else $("summary-error").textContent = "買い物リストをコピーできませんでした";
 });
-const periodPicker = setupPeriodPicker($("period-range"), loadSummary);
 loadSummary();
-// 戻るでキャッシュから復元されたとき、献立で変えた期間と、献立・詳細で変えた中身を反映する。
-// 期間が変わっていなければ、失敗しても読み込めていれば前の表示を残す。変わっていれば期間を変えたときと同じ扱い
+// 戻るでキャッシュから復元されたとき、献立・詳細で変えた中身(目印の位置を含む)を反映する。失敗しても読み込めていれば前の表示を残す
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) {
     setMode(MODES[0]);
-    const periodChanged = periodPicker.reload();
-    loadSummary(!periodChanged);
+    loadSummary(true);
   }
 });
-// タブやアプリから戻ったとき、献立・詳細での変更を反映する。期間と表示モードはそのまま
+// タブやアプリから戻ったとき、献立・詳細での変更を反映する。表示モードはそのまま
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (loading || orderDrag || savingOrder || currentGroups.some((g) => g.savingUnit || g.savingHidden) || centerDialogOpen()) return;

@@ -146,7 +146,7 @@ function setupPageNav(nav) {
   });
 }
 
-// 期間。献立と集計で共用し、端末のlocalStorageに覚える
+// 献立の期間。端末のlocalStorageに覚える
 const PERIOD_KEY = "kondate.plans.period";
 const DEFAULT_DAYS = 7;
 const MIN_DAYS = 1;
