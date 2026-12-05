@@ -204,7 +204,7 @@ type planIngredientChangesRequest struct {
 	Added   []ingredientRequest            `json:"added"`
 }
 
-// UpdateIngredientChanges は献立の行の材料の変更を丸ごと置き換える。removed・addedのキーが無い・nullは空として扱う。
+// UpdateIngredientChanges は献立のレシピかメモの行の材料の変更を丸ごと置き換える。removed・addedのキーが無い・nullは空として扱う。
 func (h *PlanHandler) UpdateIngredientChanges(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseID(w, r)
 	if !ok {

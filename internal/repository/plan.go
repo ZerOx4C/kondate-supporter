@@ -227,18 +227,26 @@ func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings 
 	return e, err
 }
 
-// UpdateIngredientChanges はレシピの行idの材料の変更を丸ごと置き換え、置き換えた行を返す。
-// addedは並び順どおりに保存する。行が無いときとメモ・目印の行のときはErrNotFoundを返す。
+// ErrMemoRemoved はメモの行に削除状態の材料を保存しようとしたことを表す。
+var ErrMemoRemoved = errors.New("removed ingredients on memo")
+
+// UpdateIngredientChanges はレシピかメモの行idの材料の変更を丸ごと置き換え、置き換えた行を返す。
+// addedは並び順どおりに保存する。行が無いときと目印の行のときはErrNotFoundを、
+// メモの行でremovedが空でないときはErrMemoRemovedを返す。
 func (r *PlanRepository) UpdateIngredientChanges(ctx context.Context, id int64, removed []model.RemovedIngredient, added []model.Ingredient) (model.Plan, error) {
 	var e model.Plan
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
-		var one int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM plans WHERE id = ? AND recipe_id IS NOT NULL`, id).Scan(&one)
+		var isMemo bool
+		err := tx.QueryRowContext(ctx,
+			`SELECT memo IS NOT NULL FROM plans WHERE id = ? AND (recipe_id IS NOT NULL OR memo IS NOT NULL)`, id).Scan(&isMemo)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if isMemo && len(removed) > 0 {
+			return ErrMemoRemoved
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_removed_ingredients WHERE plan_id = ?`, id); err != nil {
 			return err

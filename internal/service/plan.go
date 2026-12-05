@@ -24,6 +24,9 @@ var (
 	ErrPlanNotFound = errors.New("献立に置いたものが見つかりません")
 
 	ErrMarkerArea = errors.New("在庫確認と買い物は日付の朝・昼・夜にだけ置けます")
+
+	// ErrPlanRequestInvalid はメモの行に削除状態の材料を送ったときなど、リクエストの形が行と合わないことを表す。
+	ErrPlanRequestInvalid = errors.New("リクエストの形式が不正です")
 )
 
 const dateLayout = "2006-01-02"
@@ -255,9 +258,9 @@ func (s *PlanService) UpdateServings(ctx context.Context, id int64, servings *in
 	return e, err
 }
 
-// UpdateIngredientChanges はレシピの行idの材料の変更を丸ごと置き換える。
+// UpdateIngredientChanges はレシピかメモの行idの材料の変更を丸ごと置き換える。
 // addedはレシピの材料と同じ規則で検査し(行番号はaddedでの番号)、removedは同じ組を1つにまとめる。
-// 検査の誤りは行の有無より先に返す。
+// 検査の誤りは行の有無より先に返す。メモの行でremovedが空でないときは、行の種類が要るので行の有無の後にErrPlanRequestInvalidを返す。
 func (s *PlanService) UpdateIngredientChanges(ctx context.Context, id int64, removed []model.RemovedIngredient, added []IngredientInput) (model.Plan, error) {
 	ings, err := normalizeIngredients(added)
 	if err != nil {
@@ -274,6 +277,9 @@ func (s *PlanService) UpdateIngredientChanges(ctx context.Context, id int64, rem
 	e, err := s.repo.UpdateIngredientChanges(ctx, id, uniq, ings)
 	if errors.Is(err, repository.ErrNotFound) {
 		return e, ErrPlanNotFound
+	}
+	if errors.Is(err, repository.ErrMemoRemoved) {
+		return e, ErrPlanRequestInvalid
 	}
 	return e, err
 }

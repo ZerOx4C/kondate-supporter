@@ -98,17 +98,17 @@ data/                    # SQLiteファイルの実行時生成先(Git管理外)
 
 `CHECK (((recipe_id IS NOT NULL) + (memo IS NOT NULL) + (marker IS NOT NULL)) = 1)` で、1行はレシピ・メモ・目印のちょうど1つを持つ。`CHECK (marker IS NULL OR marker IN ('inventory','shopping'))` で目印の種類を、`CHECK (marker IS NULL OR (date IS NOT NULL AND meal IN ('breakfast','lunch','dinner')))` で目印を日付の朝・昼・夜にだけ置けるよう縛る。インデックスは `plans_date_meal_position`(`(date, meal, position)`)と、目印を種類ごとに1行までにする部分ユニークインデックス `plans_marker`(`ON plans(marker) WHERE marker IS NOT NULL`)。候補に出す目印はDBに持たない(画面が常に出す)。同じエリアとは、`date` と `meal` が同じ行のこと。同じエリアに同じレシピの行がいくつあってもよい。レシピを消すとCASCADEで消えるのはそのレシピの行だけで、メモの行は残る。
 
-### `plan_removed_ingredients`(献立の行で削除状態にしたレシピの材料)
+### `plan_removed_ingredients`(献立のレシピの行で削除状態にしたレシピの材料)
 | カラム | 型/制約 |
 |---|---|
 | plan_id | INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE |
 | name | TEXT NOT NULL(材料名) |
 | occurrence | INTEGER NOT NULL(レシピの材料のうち同じ名前の行の中で、並び順の何番目か。0始まり) |
 
-主キーは `(plan_id, name, occurrence)`。レシピにその組が無くても保存でき、効かないだけで消さずに残す。
+主キーは `(plan_id, name, occurrence)`。レシピにその組が無くても保存でき、効かないだけで消さずに残す。メモの行は持たない。
 
-### `plan_added_ingredients`(献立の行で追加した材料)
-`recipe_ingredients` と同じ列(`name`・`quantity`・`format`・`reference_quantity`・`reference_format`)を、`recipe_id` の代わりに `plan_id`(`plans(id)` へ ON DELETE CASCADE)で持つ。主キーは `(plan_id, position)`。
+### `plan_added_ingredients`(献立のレシピの行で追加した材料と、メモの行に設定した材料)
+`recipe_ingredients` と同じ列(`name`・`quantity`・`format`・`reference_quantity`・`reference_format`)を、`recipe_id` の代わりに `plan_id`(`plans(id)` へ ON DELETE CASCADE)で持つ。主キーは `(plan_id, position)`。レシピの行もメモの行も同じ形で持ち、行を外すとCASCADEで消える。目印の行は持たない。
 
 ### `ingredient_settings`(材料名ごとの集計の設定)
 | カラム | 型/制約 |
@@ -152,7 +152,7 @@ data/                    # SQLiteファイルの実行時生成先(Git管理外)
 
 ## 3. APIエンドポイント
 
-ルーティングは `internal/handler/router.go` の `NewRouter()` に集約する(Go 1.22以降のメソッド付きパターン)。レシピのJSONは `{"id","name","bodies","cooked_count","servings","tags","ingredients","image_url"}`(`bodies` は `[{"id","text","image_url"}]` で並び順どおり、無ければ `[]`。本文の `image_url` は画像があれば `/api/recipes/{id}/bodies/{body_id}/image?v={image_version}`、無ければnull。`servings` は人数で0〜99の整数、0は未設定。`tags` はタグ名の配列でタグのid昇順、無ければ `[]`。`ingredients` は `[{"name","quantity","format","reference_quantity","reference_format"}]` で並び順どおり、無ければ `[]`。`quantity` は数値か、量に数が無ければnull。`reference_quantity` は参考量に数が無い・参考量が空ならnull、`reference_format` は参考量が空なら空文字。`image_url` は画像があれば `/api/recipes/{id}/image?v={image_version}`、無ければnull)。POST/PUTのリクエストは `{"name","bodies","servings","tags","ingredients"}` で、`bodies` は `[{"id","text"}]`。無い・nullなら空として扱い、そのレシピの本文を丸ごと置き換える。`id` のある要素はその本文の行を残して文と並び順を書き換え(画像と版は変えない)、`id` が無い・nullの要素は新しく作り、送られなかった本文は画像ごと消す。文は空でも捨てずに書かれたまま保存する。要素がオブジェクトでない・null、`text` が無い・null、`id` が整数でない・1未満・重複している・そのレシピに無い(POSTで `id` を送ったときを含む)ときは400「リクエストの形式が不正です」(検査の順は名前→人数→材料→本文)。古い `body` は受け付けず無視する。`servings` が無い・nullなら0として扱い、整数のリテラルでない値(`2.5`・`"2"`・`1e2`)と0〜99の範囲外は400。`tags` が無い・nullなら空として扱い、そのレシピのタグを丸ごと置き換える(前後の空白を除き、空は捨て、完全一致の重複はまとめ、同じ名前のタグが無ければ作る)。`ingredients` は `[{"name","amount","reference_amount"}]`(`amount` は量の文字列、`reference_amount` は参考量の文字列で、無い・nullなら空)で、こちらも無い・nullなら空として扱い、丸ごと置き換える。名前・量・参考量の前後の空白を除き、どれも空の行は捨てる。名前が空の行(量か参考量だけがある行)はエラー。量の数は半角・全角の数字の並び(間に小数点 `.`・`．` が1つあってもよい)で、1つなら半角にして `quantity` にし、その部分を `{0}` に置き換えた残りを `format` にする(「大さじ1.5杯」→1.5と「大さじ{0}杯」)。数が無ければ `quantity` はnull、`format` は量そのまま。2つ以上ある量(「1/3本」「2〜3個」「1,000g」)と、float64に収まらない大きさの数はエラー。参考量の数も量と同じ規則で取り出す。材料のエラーは先頭の1件だけを400で返し、「材料N行目: 名前を入力してください」「材料N行目: 量に書ける数は1つまでです(分数・範囲・桁区切りは使えません)」「材料N行目: 量の数が大きすぎます」「材料N行目: 参考量に書ける数は1つまでです(分数・範囲・桁区切りは使えません)」「材料N行目: 参考量の数が大きすぎます」のどれか(Nは送られた配列での行番号。1行に量と参考量の両方のエラーがあれば量のエラー)。PUTは `cooked_count`・画像を受け付けず値も変えない。献立に置いた1件のJSONは `{"id","date","meal","recipe_id","memo","servings","ingredient_changes","marker"}`(`date`・`meal` は毎日ならnull。候補は `date` がnullで `meal` が `candidate`。レシピの行は `memo` がnull、メモの行は `recipe_id` がnull。`marker` は目印の行なら `inventory`(ここで在庫確認)か `shopping`(ここまで買い物)、ほかの行はnull。目印の行は `recipe_id`・`memo`・`servings` がnull)。`ingredient_changes` は `{"removed":[{"name","occurrence"}],"added":[{"name","quantity","format","reference_quantity","reference_format"}]}` で、`removed` は名前・番号順、`added` は保存した順。メモ・目印の行と変更の無い行は、どちらも空配列。
+ルーティングは `internal/handler/router.go` の `NewRouter()` に集約する(Go 1.22以降のメソッド付きパターン)。レシピのJSONは `{"id","name","bodies","cooked_count","servings","tags","ingredients","image_url"}`(`bodies` は `[{"id","text","image_url"}]` で並び順どおり、無ければ `[]`。本文の `image_url` は画像があれば `/api/recipes/{id}/bodies/{body_id}/image?v={image_version}`、無ければnull。`servings` は人数で0〜99の整数、0は未設定。`tags` はタグ名の配列でタグのid昇順、無ければ `[]`。`ingredients` は `[{"name","quantity","format","reference_quantity","reference_format"}]` で並び順どおり、無ければ `[]`。`quantity` は数値か、量に数が無ければnull。`reference_quantity` は参考量に数が無い・参考量が空ならnull、`reference_format` は参考量が空なら空文字。`image_url` は画像があれば `/api/recipes/{id}/image?v={image_version}`、無ければnull)。POST/PUTのリクエストは `{"name","bodies","servings","tags","ingredients"}` で、`bodies` は `[{"id","text"}]`。無い・nullなら空として扱い、そのレシピの本文を丸ごと置き換える。`id` のある要素はその本文の行を残して文と並び順を書き換え(画像と版は変えない)、`id` が無い・nullの要素は新しく作り、送られなかった本文は画像ごと消す。文は空でも捨てずに書かれたまま保存する。要素がオブジェクトでない・null、`text` が無い・null、`id` が整数でない・1未満・重複している・そのレシピに無い(POSTで `id` を送ったときを含む)ときは400「リクエストの形式が不正です」(検査の順は名前→人数→材料→本文)。古い `body` は受け付けず無視する。`servings` が無い・nullなら0として扱い、整数のリテラルでない値(`2.5`・`"2"`・`1e2`)と0〜99の範囲外は400。`tags` が無い・nullなら空として扱い、そのレシピのタグを丸ごと置き換える(前後の空白を除き、空は捨て、完全一致の重複はまとめ、同じ名前のタグが無ければ作る)。`ingredients` は `[{"name","amount","reference_amount"}]`(`amount` は量の文字列、`reference_amount` は参考量の文字列で、無い・nullなら空)で、こちらも無い・nullなら空として扱い、丸ごと置き換える。名前・量・参考量の前後の空白を除き、どれも空の行は捨てる。名前が空の行(量か参考量だけがある行)はエラー。量の数は半角・全角の数字の並び(間に小数点 `.`・`．` が1つあってもよい)で、1つなら半角にして `quantity` にし、その部分を `{0}` に置き換えた残りを `format` にする(「大さじ1.5杯」→1.5と「大さじ{0}杯」)。数が無ければ `quantity` はnull、`format` は量そのまま。2つ以上ある量(「1/3本」「2〜3個」「1,000g」)と、float64に収まらない大きさの数はエラー。参考量の数も量と同じ規則で取り出す。材料のエラーは先頭の1件だけを400で返し、「材料N行目: 名前を入力してください」「材料N行目: 量に書ける数は1つまでです(分数・範囲・桁区切りは使えません)」「材料N行目: 量の数が大きすぎます」「材料N行目: 参考量に書ける数は1つまでです(分数・範囲・桁区切りは使えません)」「材料N行目: 参考量の数が大きすぎます」のどれか(Nは送られた配列での行番号。1行に量と参考量の両方のエラーがあれば量のエラー)。PUTは `cooked_count`・画像を受け付けず値も変えない。献立に置いた1件のJSONは `{"id","date","meal","recipe_id","memo","servings","ingredient_changes","marker"}`(`date`・`meal` は毎日ならnull。候補は `date` がnullで `meal` が `candidate`。レシピの行は `memo` がnull、メモの行は `recipe_id` がnull。`marker` は目印の行なら `inventory`(ここで在庫確認)か `shopping`(ここまで買い物)、ほかの行はnull。目印の行は `recipe_id`・`memo`・`servings` がnull)。`ingredient_changes` は `{"removed":[{"name","occurrence"}],"added":[{"name","quantity","format","reference_quantity","reference_format"}]}` で、`removed` は名前・番号順、`added` は保存した順。メモの行は設定した材料を `added` で返し、`removed` は常に空配列。目印の行と変更の無い行は、どちらも空配列。
 
 | メソッド パス | 概要 |
 |---|---|
@@ -190,7 +190,7 @@ data/                    # SQLiteファイルの実行時生成先(Git管理外)
 | GET /api/plan-markers | 置いた目印を `{"inventory": 1件 \| null, "shopping": 1件 \| null}` で返す(1件は献立に置いた1件のJSON。置いていない種類はnull)。200 |
 | PUT /api/plans/{id}/memo | メモの行の文を書き換える。リクエスト `{"memo"}`(無い・nullは400「リクエストの形式が不正です」)。`memo` は前後の空白を除いて保存し、空なら400「メモを入力してください」。置き場所と並び順は変えない。200で書き換えた1件 |
 | PUT /api/plans/{id}/servings | レシピの行の献立だけの人数を書き換える。リクエスト `{"servings"}` で、1〜99の整数か、レシピの人数に戻すnull。キーが無い・JSONが不正なときは400「リクエストの形式が不正です」、整数のリテラルでないか範囲外は400「人数は1〜99の整数にしてください」。レシピの人数は変えない。200で書き換えた1件 |
-| PUT /api/plans/{id}/ingredient-changes | レシピの行の材料の変更を丸ごと置き換える。リクエスト `{"removed":[{"name","occurrence"}],"added":[{"name","amount","reference_amount"}]}` で、キーが無い・nullは空として扱う。`added` の検査と文言はレシピの `ingredients` と同じ(Nは `added` での行番号)。`removed` の同じ組は1つにまとめ、レシピに無い組も受け付ける。`removed` の要素の `name` が無い・null・空文字か、`occurrence` が無い・null・負・整数でないときは400「リクエストの形式が不正です」。200で置き換えた1件 |
+| PUT /api/plans/{id}/ingredient-changes | レシピかメモの行の材料の変更を丸ごと置き換える。リクエスト `{"removed":[{"name","occurrence"}],"added":[{"name","amount","reference_amount"}]}` で、キーが無い・nullは空として扱う。`added` の検査と文言はレシピの `ingredients` と同じ(Nは `added` での行番号)。`removed` の同じ組は1つにまとめ、レシピに無い組も受け付ける。`removed` の要素の `name` が無い・null・空文字か、`occurrence` が無い・null・負・整数でないときは400「リクエストの形式が不正です」。メモの行は `added` だけを使い、`removed` が空でない(1件以上ある)ときは400「リクエストの形式が不正です」(`removed` が無い・null・空配列なら受け付ける。行の種類が要るので、`removed` の要素の形と `added` の検査、行の有無の404より後に判定する)。200で置き換えた1件 |
 | POST /api/plans/swap | 2つの時間帯のエリアの中身をまとめて入れ替える。リクエスト `{"from":{"date","meal"},"to":{"date","meal"}}`。どちらも日付の行の朝・昼・夜だけを受け付ける(毎日・候補は不可)。両方のエリアの全行(レシピ・メモ・目印)の `date` と `meal` を入れ替え、並び順・人数・メモは変えない。片方が空ならもう片方を移すだけで、両方空でも成功。204(ボディなし) |
 | PUT /api/plans/{id} | 置いた1件を動かす。リクエスト `{"date","meal","index"}`。`date` と `meal` の扱いはPOSTと同じ。`index` は、移る先のエリアで動かす1件を除いた並びでの0始まりの位置で、無ければ0。負なら先頭、件数以上なら末尾。同じエリアなら並べ替え。目印の行を毎日・候補へ動かそうとしたときは400「在庫確認と買い物は日付の朝・昼・夜にだけ置けます」。200で動かした1件 |
 | DELETE /api/plans/{id} | 置いた1件(目印の行を含む)を献立から外す。行が無くても204。レシピは変えない |
@@ -228,7 +228,7 @@ data/                    # SQLiteファイルの実行時生成先(Git管理外)
 | 404 | 対象IDのレシピが無い(POST /api/plans の `recipe_id` を含む) | レシピが見つかりません |
 | 404 | 本文の画像APIで、本文がそのレシピに無い(レシピが無いときを含む) | 本文が見つかりません |
 | 404 | `GET .../image` でレシピ(本文の画像APIでは本文)に画像が無い | 画像が見つかりません |
-| 404 | GET /api/plans/{id} と PUT /api/plans/{id} で行が無い、PUT /api/plans/{id}/memo で行が無いかレシピ・目印の行、PUT /api/plans/{id}/servings と PUT /api/plans/{id}/ingredient-changes で行が無いかメモ・目印の行 | 献立に置いたものが見つかりません |
+| 404 | GET /api/plans/{id} と PUT /api/plans/{id} で行が無い、PUT /api/plans/{id}/memo で行が無いかレシピ・目印の行、PUT /api/plans/{id}/servings で行が無いかメモ・目印の行、PUT /api/plans/{id}/ingredient-changes で行が無いか目印の行 | 献立に置いたものが見つかりません |
 | 500 | 上記以外(詳細はログのみ) | サーバー内部でエラーが発生しました |
 
 ## 4. 画面
@@ -585,11 +585,12 @@ URLクエリ(操作のたびに履歴を増やさずに書き戻し、読み込�
 - **入れ替えのAPIは204でボディを返さず、1件を動かす `PUT /api/plans/{id}` とは別の `POST /api/plans/swap` にする**: 変わるのは行の `date` と `meal` だけで、画面がすでに持っている行の日付と時間帯を入れ替えれば入れ替え後と同じになり、返すものが無いため。2回送ると元に戻り、同じ要求を何度送っても結果が変わらない操作ではないのでPUTにしない。1件を指すidも無い。
 - **献立の人数の書き換えは、動かすAPIとは分けて `PUT /api/plans/{id}/servings` で人数だけを受け、nullはレシピの人数に戻す。`servings` が無い要求は400にする。メモの行と無い行はどちらも404にする**: 分ける理由はメモの書き換えと同じで、別の端末で動かした行を古い場所へ戻さないため。nullは「戻す」の意味を持つ値なので、書き忘れた要求をnullと読み替えて黙って戻さないよう、無いときは形式の誤りにする。メモの行を更新の条件(`recipe_id IS NOT NULL`)で外すのは、メモに人数は無く、入れても使われない値が残るため。
 - **献立の材料の変更は、`plans` の列にせず、子テーブル `plan_removed_ingredients`(削除状態)と `plan_added_ingredients`(追加)に1行ずつ持つ。追加した材料は `recipe_ingredients` と同じ列(数量と `{0}` の書式、参考量)で持つ**: 追加した材料を、レシピの材料と同じ形で集計や詳細の換算に渡せるようにするため。JSONの列にまとめると、量を数として持つ決まりが崩れ、読み書きの形が `recipe_ingredients` と2通りになる。削除状態と追加は形が違うので、表を分ける。
+- **メモの行の材料は、新しい表を作らず `plan_added_ingredients` に持ち、`plan_removed_ingredients` は使わない**: メモの材料は、レシピの行の追加した材料と同じく人数で換算せず書いたとおりの量で集計するもので、形も扱いも同じなため。表を分けると、読み書きと集計の処理が2通りになる。メモには元のレシピの材料が無いので、削除状態は持たない。
 - **削除状態の材料は、材料名と、同じ名前の中で並び順の何番目か(0始まり、`occurrence`)の組で持つ。レシピに無い組も検査せずに受け付け、レシピから無くなった組も消さずに残す。集計や表示では、レシピに無い組を無視する**: レシピの材料の `position` で持つと、並べ替えや行の追加で別の材料が削除状態になるため。名前と番号の組なら、並べ替えても同じ材料を指す。保存のときに検査しないのは、別の端末でレシピを直した後でも、献立側の保存が失敗しないようにするため。消さずに残すのは、レシピを保存するたびに献立の行を書き換える処理を増やさないため。効かない組は、画面がレシピの材料から作り直して保存したときに抜ける。
-- **材料の変更の保存は、`PUT /api/plans/{id}/ingredient-changes` で削除状態と追加の両方を丸ごと置き換える。キーが無い・nullは空として扱う。メモの行と無い行はどちらも404にする**: 人数・メモと同じく、動かすAPIと分けて、別の端末で動かした行を古い場所へ戻さないため。丸ごと置き換えるのは、ポップアップで1度にまとめて保存する操作で、レシピの材料のPUTと同じく部分更新の決まりを増やさないため。メモの行を外すのは、メモには材料が無く、入れても使われない値が残るため(人数と同じ)。
+- **材料の変更の保存は、`PUT /api/plans/{id}/ingredient-changes` で削除状態と追加の両方を丸ごと置き換える。キーが無い・nullは空として扱う。目印の行と無い行はどちらも404にし、メモの行は `removed` が空でなければ400「リクエストの形式が不正です」にする**: 人数・メモと同じく、動かすAPIと分けて、別の端末で動かした行を古い場所へ戻さないため。丸ごと置き換えるのは、ポップアップで1度にまとめて保存する操作で、レシピの材料のPUTと同じく部分更新の決まりを増やさないため。メモの行に別のAPIを作らないのは、ダイアログと保存の処理を1つにするため。メモの `removed` を弾くのは、画面はメモで削除状態を送らないので画面の誤りで、黙って捨てると気づけないため。目印の行を外すのは、目印には材料が無く、入れても使われない値が残るため。
 - **追加した材料の検査とエラー文言は、レシピの材料の `normalizeIngredients` をそのまま使う。行番号Nは `added` の配列での番号にする**: 規則と文言が2か所に分かれて食い違わないようにするため。番号を `added` の中で数えるのは、ポップアップで足した行の並びとそろえるため。
 - **削除状態の要素の名前が空・番号が負や整数でないときは「リクエストの形式が不正です」にする。同じ組が重なっていれば1つにまとめる**: 画面はレシピの材料の行からだけ作って送るので、こうした値は画面の誤りで、人が直す文言は要らないため。まとめるのは、主キーの重なりで500にしないため。
-- **材料の変更の保存では、トランザクションの中で先に行の有無(レシピの行か)をSELECTで確かめてから書き込む**: 子テーブルしか書き換えないので、書き込みの結果では行が無いことやメモの行であることを確かめられないため。接続が1本でトランザクションは直列に動くので、確かめてから書くまでの間に別の端末で消されることも無い。
+- **材料の変更の保存では、トランザクションの中で先に行の有無(レシピかメモの行か、どちらか)をSELECTで確かめてから書き込む**: 子テーブルしか書き換えないので、書き込みの結果では行が無いことや目印の行であることを確かめられないため。接続が1本でトランザクションは直列に動くので、確かめてから書くまでの間に別の端末で消されることも無い。
 - **献立の行の材料の変更は、`planColumns` の相関サブクエリ(`json_group_array`)で読み、どの応答にも `ingredient_changes` を含める**: レシピの `recipeColumns` と同じく、応答の形を1つにそろえ、一部の応答で項目が欠けないようにするため。
 - **献立の1件を取る `GET /api/plans/{id}` は、メモの行も含めて行をそのまま返し、レシピの名前や量を含めない。レシピの行かどうかは画面が `recipe_id` で見る**: ほかの献立のAPIと同じ形の1件を返すため。レシピを含めないのは、献立のAPIがレシピのidだけを返す決まりと同じく、レシピの列と画像URLの組み立てを2か所に持たないため。
 - **パネルの人数は、リンクの中の押せない表示として出し、変えるのは編集項目の「人数を変更する」から行う。レシピの人数が0のときは出さない(「人数を変更する」も出さない)**: パネルの中に押せる部品を増やさないため。レシピの人数が0のときは、元の人数が無く量を換算できないので、献立の人数を変えても意味が無いため。縮めないのは、長い名前のほうを省略して、人数が欠けないようにするため。メモには人数が無いので出さない。
