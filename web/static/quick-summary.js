@@ -49,16 +49,17 @@ function createThumbPlaceholder(iconClass) {
   return placeholder;
 }
 
-function createIngredientsMark() {
+// textはtitleと読み上げ名の文(レシピは「材料を変更」、メモは「材料を設定」。plans.js と同じ)
+function createIngredientsMark(text) {
   const mark = document.createElement("span");
   mark.className = "plan-ingredients-mark";
-  mark.title = "材料を変更";
+  mark.title = text;
   const icon = document.createElement("i");
   icon.className = "ti ti-carrot";
   icon.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "plan-sr-only";
-  label.textContent = "、材料を変更";
+  label.textContent = "、" + text;
   mark.append(icon, label);
   return mark;
 }
@@ -104,7 +105,7 @@ function createRecipePanel(recipe, plan) {
   name.className = "plan-name";
   name.textContent = recipe.name;
   link.appendChild(name);
-  if (ingredientsChanged(recipe, plan.ingredient_changes)) link.appendChild(createIngredientsMark());
+  if (ingredientsChanged(recipe, plan.ingredient_changes)) link.appendChild(createIngredientsMark("材料を変更"));
   // レシピの人数が0(未設定)のときは、元の人数が無く量を換算できないので人数は出さない
   if (recipe.servings > 0) link.appendChild(createServingsView(recipe, plan));
   const li = document.createElement("li");
@@ -113,8 +114,9 @@ function createRecipePanel(recipe, plan) {
   return li;
 }
 
-// メモのパネルは移る先が無いので、リンクにもボタンにもしない。押しても何も起きない
-function createMemoPanel(memo) {
+// メモのパネルは移る先が無いので、リンクにもボタンにもしない。押しても何も起きない。
+// 材料を設定した(追加が1件以上ある)メモは、本体の右端に材料の印を出す
+function createMemoPanel(memo, changes) {
   const body = document.createElement("span");
   body.className = "plan-panel-body";
   body.title = memo;
@@ -123,6 +125,7 @@ function createMemoPanel(memo) {
   name.className = "plan-name";
   name.textContent = memo;
   body.appendChild(name);
+  if (changes.added.length > 0) body.appendChild(createIngredientsMark("材料を設定"));
   const li = document.createElement("li");
   li.className = "plan-panel";
   li.appendChild(body);
@@ -149,7 +152,7 @@ function createMarkerPanel(kind) {
 // レシピが読めた一覧に無い行は出さない(献立と同じ)
 function createPanel(plan) {
   if (plan.marker !== null) return createMarkerPanel(plan.marker);
-  if (plan.memo !== null) return createMemoPanel(plan.memo);
+  if (plan.memo !== null) return createMemoPanel(plan.memo, plan.ingredient_changes);
   const recipe = recipesById.get(plan.recipe_id);
   return recipe ? createRecipePanel(recipe, plan) : null;
 }

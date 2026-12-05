@@ -16,8 +16,9 @@
   @media (hover: hover) {
     .plan-panel-link:hover { background: #f0f0f0; }
   }
-  .plan-panel-link > span.plan-servings, .plan-panel-link > span.plan-ingredients-mark { align-self: stretch; }
-  .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark) { padding-right: 0; }
+  .plan-panel-link > span.plan-servings, :is(.plan-panel-link, .plan-panel-body) > span.plan-ingredients-mark { align-self: stretch; }
+  .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark),
+  .plan-panel-body:has(> span.plan-ingredients-mark) { padding-right: 0; }
   .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .plan-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; }
   .plan-thumb-placeholder { display: flex; align-items: center; justify-content: center; background: #eee; color: #999; }
