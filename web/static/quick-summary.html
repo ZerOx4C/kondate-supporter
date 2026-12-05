@@ -34,6 +34,12 @@
   .plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
   .plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
   .plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
+  .plan-marker[data-marker="inventory"] { --marker-color: #0f6e68; }
+  .plan-marker[data-marker="shopping"] { --marker-color: #b4530f; }
+  .plan-panel.plan-marker { background: var(--marker-color); color: #fff; }
+  .plan-list > .plan-panel.plan-marker { border-color: var(--marker-color); }
+  .plan-marker .plan-thumb-placeholder { background: transparent; color: #fff; }
+  .plan-marker .plan-panel-body { padding-right: 0.5rem; }
 
   /* この画面だけの指定。見出しは押せず、献立の見出しのボタンと同じ高さ・文字の位置にそろえる */
   .quick-heading { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; margin: 1.5rem 0 0.5rem; padding: 0 0.5rem; font-size: 1.1rem; }

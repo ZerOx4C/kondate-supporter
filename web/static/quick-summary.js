@@ -7,6 +7,11 @@
 
 const MEALS = [["breakfast", "朝"], ["lunch", "昼"], ["dinner", "夜"]];
 const DAY_START_HOUR = 4;
+// 目印の種類ごとのアイコンと名前(plans.js の MARKERS と同じ)
+const MARKERS = [
+  ["inventory", "ti-fridge", "ここで在庫確認"],
+  ["shopping", "ti-shopping-cart", "ここまで買い物"],
+];
 
 let recipesById = new Map();
 let loadSeq = 0;
@@ -124,14 +129,32 @@ function createMemoPanel(memo) {
   return li;
 }
 
+// 在庫確認・買い物の目印のパネル。メモと同じく押しても何も起きない
+function createMarkerPanel(kind) {
+  const [, iconClass, label] = MARKERS.find(([k]) => k === kind);
+  const body = document.createElement("span");
+  body.className = "plan-panel-body";
+  body.appendChild(createThumbPlaceholder(iconClass));
+  const name = document.createElement("span");
+  name.className = "plan-name";
+  name.textContent = label;
+  body.appendChild(name);
+  const li = document.createElement("li");
+  li.className = "plan-panel plan-marker";
+  li.dataset.marker = kind;
+  li.appendChild(body);
+  return li;
+}
+
 // レシピが読めた一覧に無い行は出さない(献立と同じ)
 function createPanel(plan) {
+  if (plan.marker !== null) return createMarkerPanel(plan.marker);
   if (plan.memo !== null) return createMemoPanel(plan.memo);
   const recipe = recipesById.get(plan.recipe_id);
   return recipe ? createRecipePanel(recipe, plan) : null;
 }
 
-// 朝・昼・夜の帯を、パネルのある帯だけ並べる。1つも無ければ「献立がありません」
+// 朝・昼・夜の帯を、パネル(目印を含む)のある帯だけ並べる。1つも無ければ「献立がありません」
 function renderDay(dayEl, plans) {
   const bands = [];
   for (const [meal, label] of MEALS) {
