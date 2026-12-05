@@ -76,15 +76,25 @@ try {
 // 単位は、行の量と参考量のうち数のある書式。書かれた数の多い順、同じなら量に書かれた数の多い順、それでも同じなら書式の順に並べる
 // (同じ行の同じ単位は1回、毎日の行も1回と数える)
 // settingsByName は DBに保存した設定 Map<材料名, { unit, sort_order, hidden }>
+// メモの行は設定した材料だけを、追加した材料と同じく人数の倍率を掛けずに足す(recipe は null)
 function collectIngredients(plans, recipesById, days, conversions, settingsByName) {
   const groups = new Map();
   for (const plan of plans) {
-    if (plan.recipe_id === null || plan.meal === "candidate") continue;
-    const recipe = recipesById.get(plan.recipe_id);
-    if (!recipe) continue;
+    if (plan.meal === "candidate") continue;
+    let recipe = null;
+    let ingredients;
+    if (plan.recipe_id !== null) {
+      recipe = recipesById.get(plan.recipe_id);
+      if (!recipe) continue;
+      ingredients = planIngredients(plan, recipe);
+    } else if (plan.memo !== null) {
+      ingredients = plan.ingredient_changes.added.map((i) => ({ ingredient: i, added: true }));
+    } else {
+      continue;
+    }
     const times = plan.date === null ? days : 1;
-    const ratio = plan.servings !== null && recipe.servings >= 1 ? plan.servings / recipe.servings : 1;
-    for (const { ingredient: i, added } of planIngredients(plan, recipe)) {
+    const ratio = recipe && plan.servings !== null && recipe.servings >= 1 ? plan.servings / recipe.servings : 1;
+    for (const { ingredient: i, added } of ingredients) {
       if (i.quantity === null && i.reference_quantity === null) continue;
       // 追加した材料は書いたとおりの量なので、人数の倍率は掛けない(毎日の行の日数だけ掛ける)
       const factor = added ? times : ratio * times;
@@ -717,15 +727,31 @@ async function commitOrder(group, from, to) {
   }
 }
 
+// recipe が null の entry はメモの行。メモには詳細の画面が無いので、リンクにせずメモのアイコンと文を出す
 function createBreakdownItem(entry, amountText, warn) {
   const { plan, recipe } = entry;
   const li = document.createElement("li");
-  const link = document.createElement("a");
-  link.className = "breakdown-link";
-  link.href = "recipe.html?plan_id=" + plan.id;
-  link.target = "_blank";
-  link.title = recipe.name;
-  if (recipe.image_url) {
+  let link;
+  if (recipe) {
+    link = document.createElement("a");
+    link.className = "breakdown-link";
+    link.href = "recipe.html?plan_id=" + plan.id;
+    link.target = "_blank";
+    link.title = recipe.name;
+  } else {
+    link = document.createElement("div");
+    link.className = "breakdown-link breakdown-memo";
+    link.title = plan.memo;
+  }
+  if (!recipe) {
+    const placeholder = document.createElement("span");
+    placeholder.className = "breakdown-thumb breakdown-thumb-placeholder";
+    const icon = document.createElement("i");
+    icon.className = "ti ti-note";
+    icon.setAttribute("aria-hidden", "true");
+    placeholder.appendChild(icon);
+    link.appendChild(placeholder);
+  } else if (recipe.image_url) {
     const img = document.createElement("img");
     img.className = "breakdown-thumb";
     img.src = recipe.image_url;
@@ -745,7 +771,7 @@ function createBreakdownItem(entry, amountText, warn) {
   text.className = "breakdown-text";
   const name = document.createElement("span");
   name.className = "breakdown-name";
-  name.textContent = recipe.name;
+  name.textContent = recipe ? recipe.name : plan.memo;
   const when = document.createElement("span");
   when.className = "breakdown-when";
   when.textContent = plan.date === null ? "毎日 ×" + rangeDays + "日" : formatDay(parseIsoDate(plan.date)) + " " + MEAL_LABELS[plan.meal];
