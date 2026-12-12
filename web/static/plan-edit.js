@@ -16,7 +16,7 @@ function occurrencesOf(ingredients) {
 
 // 材料変更のダイアログでレシピの材料の量を出す文字列。詳細(?plan_id=)の閲覧表示と同じ規則にする
 // (直すときは recipe.js の planScale・scaleQuantity・renderViewIngredients も直す)。
-// 献立の人数がレシピと違い、レシピの人数が1以上のときだけ「献立の人数÷レシピの人数」倍にして小数第1位に丸める
+// 献立の人数がレシピと違い、レシピの人数が0より大きいときだけ「献立の人数÷レシピの人数」倍にして小数第1位に丸める
 function planAmountText(format, quantity, recipeServings, planServings) {
   const changed = planServings !== null && recipeServings > 0 && planServings !== recipeServings;
   const scaled = quantity !== null && changed ? quantity * planServings / recipeServings : quantity;
@@ -64,7 +64,7 @@ function setupPlanEdit(options) {
     <p class="error" id="servings-error"></p>
     <div class="servings-stepper">
       <button type="button" id="servings-minus" class="icon-only" aria-label="1人減らす" title="1人減らす"><i class="ti ti-minus" aria-hidden="true"></i></button>
-      <input type="text" id="servings-input" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="人数">
+      <input type="text" id="servings-input" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="人数">
       <button type="button" id="servings-plus" class="icon-only" aria-label="1人増やす" title="1人増やす"><i class="ti ti-plus" aria-hidden="true"></i></button>
     </div>
     <div class="actions">
@@ -216,16 +216,18 @@ function setupPlanEdit(options) {
     let recipeServings = 0;
     let opener = null;
 
-    // 入力が1〜99の整数ならその数、そうでなければ今の人数
+    // 入力が0より大きく99以下の、小数第1位までの数ならその数、そうでなければ今の人数
     const base = () => {
-      const text = toHalfWidthDigits(input.value.trim());
-      const n = /^[0-9]+$/.test(text) ? Number(text) : NaN;
-      return n >= 1 && n <= 99 ? n : target.servings ?? recipeServings;
+      const n = servingsInputValue(input.value);
+      const valid = typeof n === "number" && n > 0 && n <= 99 && Math.round(n * 10) / 10 === n;
+      return valid ? n : target.servings ?? recipeServings;
     };
+    // 「+」「-」は1ずつ増減させる。1増減すると範囲(0より大きく99以下)を出るときは押せなくする
+    const stepped = (delta) => Math.round((base() + delta) * 10) / 10;
     const syncButtons = () => {
       saveButton.disabled = input.value.trim() === "";
-      minus.disabled = base() <= 1;
-      plus.disabled = base() >= 99;
+      minus.disabled = stepped(-1) <= 0;
+      plus.disabled = stepped(1) > 99;
     };
     const close = () => {
       if (busy) return;
@@ -269,7 +271,9 @@ function setupPlanEdit(options) {
     };
 
     const step = (delta) => {
-      input.value = String(Math.min(99, Math.max(1, base() + delta)));
+      const next = stepped(delta);
+      if (next <= 0 || next > 99) return;
+      input.value = String(next);
       syncButtons();
     };
     minus.addEventListener("click", () => step(-1));
@@ -287,9 +291,8 @@ function setupPlanEdit(options) {
 
     $("servings-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const text = toHalfWidthDigits(input.value.trim());
-      if (busy || text === "") return;
-      const entered = /^[0-9]+$/.test(text) ? Number(text) : text;
+      const entered = servingsInputValue(input.value);
+      if (busy || entered === "") return;
       const value = entered === recipeServings ? null : entered;
       if (value === target.servings) {
         close();

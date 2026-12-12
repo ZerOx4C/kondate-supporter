@@ -6,9 +6,16 @@ const $ = (id) => document.getElementById(id);
 const MAX_IMAGE_SIDE = 800;
 
 // アイコンと回数(0回は数字なし)。一覧タイルと「作った」ボタンで共用
-// 全角の数字を半角にする
-function toHalfWidthDigits(text) {
-  return text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+// 全角の数字と小数点(．)を半角にする
+function toHalfWidthNumber(text) {
+  return text.replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+}
+
+// 人数の入力欄の文字。全角の数字と小数点は半角に直し、前後の空白を除く。
+// 数の形(「2」「1.5」)なら数にし、それ以外は直した文字列のまま返す(空は空文字)。小数第何位までかと範囲はここでは見ない
+function servingsInputValue(text) {
+  const half = toHalfWidthNumber(text.trim());
+  return /^[0-9]+(?:\.[0-9]+)?$/.test(half) ? Number(half) : half;
 }
 
 function cookedContent(count) {

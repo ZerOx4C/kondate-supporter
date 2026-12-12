@@ -231,12 +231,11 @@ function renderBody(el, text) {
   el.replaceChildren(...nodes);
 }
 
-// 人数欄の値。全角の数字は半角に直し、空は0、数字だけなら数にする。
-// それ以外は文字列のまま送り、正しいかどうかはサーバーが決める
+// 人数欄の値。全角の数字と小数点は半角に直し、空は0、数の形(「2」「1.5」)なら数にする。
+// それ以外は文字列のまま送り、正しいかどうか(小数第1位までか・範囲)はサーバーが決める
 function servingsValue() {
-  const text = toHalfWidthDigits($("edit-servings").value.trim());
-  if (text === "") return 0;
-  return /^[0-9]+$/.test(text) ? Number(text) : text;
+  const value = servingsInputValue($("edit-servings").value);
+  return value === "" ? 0 : value;
 }
 
 // 献立の行から開いたときの人数の換算。献立の行が無いか、レシピの人数が0(未設定)で倍率が決まらないときはnull。
@@ -884,16 +883,15 @@ function appendIngredientRows(rows) {
   updateIngredientLabels();
 }
 
-// タイトルから人数を探す判定。数は半角・全角の整数で、範囲(〜・～・~)は大きい方の数にする
-const SERVINGS_IN_TITLE = /([0-9０-９]+)(?:[〜～~]([0-9０-９]+))?(?:人分|人前|名分)/;
+// タイトルから人数を探す判定。数は半角・全角の整数か小数(小数点は「.」「．」)で、範囲(〜・～・~)は大きい方の数にする
+const SERVINGS_IN_TITLE = /([0-9０-９]+(?:[.．][0-9０-９]+)?)(?:[〜～~]([0-9０-９]+(?:[.．][0-9０-９]+)?))?(?:人分|人前|名分)/;
 
 // 見つかれば { servings: 半角の数の文字列, name: 人数の部分を除いた名前 }、なければnull。最初の1件だけを使う
 function extractServingsFromTitle(name) {
   const m = SERVINGS_IN_TITLE.exec(name);
   if (!m) return null;
-  const half = (s) => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
-  const first = Number(half(m[1]));
-  const larger = m[2] === undefined ? first : Math.max(first, Number(half(m[2])));
+  const first = Number(toHalfWidthNumber(m[1]));
+  const larger = m[2] === undefined ? first : Math.max(first, Number(toHalfWidthNumber(m[2])));
   let before = name.slice(0, m.index);
   let after = name.slice(m.index + m[0].length);
   // 括弧は、中身が人数の部分だけのときに限り括弧ごと消す

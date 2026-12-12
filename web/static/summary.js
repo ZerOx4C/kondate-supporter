@@ -94,7 +94,7 @@ function collectIngredients(plans, recipesById, days, conversions, settingsByNam
       continue;
     }
     const times = plan.date === null ? days : 1;
-    const ratio = recipe && plan.servings !== null && recipe.servings >= 1 ? plan.servings / recipe.servings : 1;
+    const ratio = recipe && plan.servings !== null && recipe.servings > 0 ? plan.servings / recipe.servings : 1;
     for (const { ingredient: i, added } of ingredients) {
       if (i.quantity === null && i.reference_quantity === null) continue;
       // 追加した材料は書いたとおりの量なので、人数の倍率は掛けない(毎日の行の日数だけ掛ける)
