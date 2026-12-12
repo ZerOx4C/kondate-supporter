@@ -218,7 +218,7 @@ func (r *PlanRepository) UpdateMemo(ctx context.Context, id int64, memo string) 
 
 // UpdateServings はレシピの行idの献立の人数を書き換え、書き換えた行を返す。servingsがnilならレシピの人数に戻す。
 // 行が無いときとメモ・目印の行のときはErrNotFoundを返す。
-func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings *int64) (model.Plan, error) {
+func (r *PlanRepository) UpdateServings(ctx context.Context, id int64, servings *float64) (model.Plan, error) {
 	e, err := scanPlan(r.db.QueryRowContext(ctx,
 		`UPDATE plans SET servings = ? WHERE id = ? AND recipe_id IS NOT NULL RETURNING `+planColumns, servings, id))
 	if errors.Is(err, sql.ErrNoRows) {

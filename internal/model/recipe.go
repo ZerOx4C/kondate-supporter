@@ -2,7 +2,7 @@ package model
 
 // Recipe はレシピ。Bodiesは材料・調味料・手順を含む自由テキストの配列(並び順どおり)で、本文が無ければ空配列。
 // CookedCountは作った回数。
-// Servingsは人数(0〜99)で、0は未設定。
+// Servingsは人数(0〜99、小数第1位まで)で、0は未設定。
 // HasImageは画像の有無で、画像のバイト列そのものは持たない。
 // ImageVersionは画像を保存した回数で、画像URLのキャッシュ切り替えに使う。
 // Tagsはタグ名の配列(タグのid昇順)で、タグが無ければ空配列。
@@ -12,7 +12,7 @@ type Recipe struct {
 	Name         string       `json:"name"`
 	Bodies       []Body       `json:"bodies"`
 	CookedCount  int64        `json:"cooked_count"`
-	Servings     int64        `json:"servings"`
+	Servings     float64      `json:"servings"`
 	Tags         []string     `json:"tags"`
 	Ingredients  []Ingredient `json:"ingredients"`
 	HasImage     bool         `json:"-"`

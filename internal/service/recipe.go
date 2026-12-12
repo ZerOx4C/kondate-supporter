@@ -17,7 +17,7 @@ var (
 	ErrNotFound     = errors.New("レシピが見つかりません")
 	ErrNameRequired = errors.New("名前を入力してください")
 
-	ErrServingsInvalid = errors.New("人数は0〜99の整数にしてください")
+	ErrServingsInvalid = errors.New("人数は0〜99の、小数第1位までの数にしてください")
 
 	ErrImageNotFound = errors.New("画像が見つかりません")
 
@@ -61,6 +61,14 @@ var halfWidth = strings.NewReplacer("０", "0", "１", "1", "２", "2", "３", "
 
 // maxServings は人数の上限。
 const maxServings = 99
+
+// minPlanServings は献立の人数の下限(小数第1位までの0より大きい最小の数)。
+const minPlanServings = 0.1
+
+// isTenths はvが小数第1位までの数ならtrueを返す。
+func isTenths(v float64) bool {
+	return math.Round(v*10)/10 == v
+}
 
 // maxReportedImportErrors はエラー文言に並べる不正な件の上限。
 const maxReportedImportErrors = 10
@@ -115,12 +123,12 @@ func (s *RecipeService) Get(ctx context.Context, id int64) (model.Recipe, error)
 }
 
 // Create の本文にidがあれば不正(新しいレシピには残す本文が無い)。
-func (s *RecipeService) Create(ctx context.Context, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+func (s *RecipeService) Create(ctx context.Context, name string, bodies []model.BodyInput, servings float64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
 	}
-	if servings < 0 || servings > maxServings {
+	if servings < 0 || servings > maxServings || !isTenths(servings) {
 		return model.Recipe{}, ErrServingsInvalid
 	}
 	ings, err := normalizeIngredients(ingredients)
@@ -134,12 +142,12 @@ func (s *RecipeService) Create(ctx context.Context, name string, bodies []model.
 	return rec, convertBodiesErr(err)
 }
 
-func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
+func (s *RecipeService) Update(ctx context.Context, id int64, name string, bodies []model.BodyInput, servings float64, tags []string, ingredients []IngredientInput) (model.Recipe, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.Recipe{}, ErrNameRequired
 	}
-	if servings < 0 || servings > maxServings {
+	if servings < 0 || servings > maxServings || !isTenths(servings) {
 		return model.Recipe{}, ErrServingsInvalid
 	}
 	ings, err := normalizeIngredients(ingredients)

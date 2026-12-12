@@ -62,7 +62,7 @@ func (r *RecipeRepository) Get(ctx context.Context, id int64) (model.Recipe, err
 }
 
 // Create はレシピ・本文・タグ・材料を追加し、追加後のレシピを返す。
-func (r *RecipeRepository) Create(ctx context.Context, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
+func (r *RecipeRepository) Create(ctx context.Context, name string, bodies []model.BodyInput, servings float64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
 	var rec model.Recipe
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO recipes (name, servings) VALUES (?, ?)`, name, servings)
@@ -123,7 +123,7 @@ func (r *RecipeRepository) Import(ctx context.Context, recs []model.Recipe) (int
 
 // Update は名前・本文・人数・タグ・材料を更新し、更新後のレシピを返す。cooked_countは変更しない。
 // 本文とタグと材料は丸ごと置き換える(本文はidのある行を残す)。存在しないidに付けると外部キー違反になるため、UPDATEを先に行う。
-func (r *RecipeRepository) Update(ctx context.Context, id int64, name string, bodies []model.BodyInput, servings int64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
+func (r *RecipeRepository) Update(ctx context.Context, id int64, name string, bodies []model.BodyInput, servings float64, tags []string, ingredients []model.Ingredient) (model.Recipe, error) {
 	var rec model.Recipe
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE recipes SET name = ?, servings = ? WHERE id = ?`, name, servings, id)

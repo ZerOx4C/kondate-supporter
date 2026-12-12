@@ -177,9 +177,9 @@ func (h *PlanHandler) UpdateServings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "リクエストの形式が不正です")
 		return
 	}
-	var servings *int64
+	var servings *float64
 	if string(bytes.TrimSpace(req.Servings)) != "null" {
-		n, err := parseIntLiteral(req.Servings)
+		n, err := parseServingsLiteral(req.Servings)
 		if err != nil {
 			writeServiceError(w, service.ErrPlanServingsInvalid)
 			return

@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"kondate-supporter/internal/model"
 	"kondate-supporter/internal/service"
@@ -27,7 +30,7 @@ type recipeRequest struct {
 	Name string `json:"name"`
 	// Bodiesは無い・nullのときは空として扱い、本文を全部外す。
 	Bodies []*bodyRequest `json:"bodies"`
-	// Servingsは整数のリテラルだけを受け付けるため、生のまま受けて自分で読む。無い・nullのときは0。
+	// Servingsは小数第1位までの数のリテラルだけを受け付けるため、生のまま受けて自分で読む。無い・nullのときは0。
 	Servings json.RawMessage `json:"servings"`
 	// Tagsは無い・nullのときは空として扱い、タグを全部外す。
 	Tags []string `json:"tags"`
@@ -146,7 +149,7 @@ func (h *RecipeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	servings, err := parseIntLiteral(req.Servings)
+	servings, err := parseServingsLiteral(req.Servings)
 	if err != nil {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
@@ -173,7 +176,7 @@ func (h *RecipeHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	servings, err := parseIntLiteral(req.Servings)
+	servings, err := parseServingsLiteral(req.Servings)
 	if err != nil {
 		writeServiceError(w, service.ErrServingsInvalid)
 		return
@@ -245,6 +248,30 @@ func parseIntLiteral(raw json.RawMessage) (int64, error) {
 	}
 	return strconv.ParseInt(string(raw), 10, 64)
 }
+
+// servingsLiteral は人数として読むJSONの数のリテラル。指数表記は受け付けない。
+var servingsLiteral = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(?:\.([0-9]+))?$`)
+
+// parseServingsLiteral は生のJSON値を人数として読む。空・nullは0。
+// 小数第1位までの数のリテラルでなければエラーを返す(小数第2位以下は0だけを許す)。範囲は検査しない。
+func parseServingsLiteral(raw json.RawMessage) (float64, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, nil
+	}
+	m := servingsLiteral.FindSubmatch(raw)
+	if m == nil || (len(m[2]) > 1 && strings.Trim(string(m[2][1:]), "0") != "") {
+		return 0, errServingsLiteral
+	}
+	v, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil {
+		return 0, err
+	}
+	// 小数第1位までの数として表し直し、serviceの検査と同じ値にそろえる。
+	return math.Round(v*10) / 10, nil
+}
+
+var errServingsLiteral = errors.New("servings is not a number with at most one decimal place")
 
 func (h *RecipeHandler) ListTags(w http.ResponseWriter, r *http.Request) {
 	tags, err := h.svc.ListTags(r.Context())

@@ -4,7 +4,7 @@ package model
 // Dateは"YYYY-MM-DD"で、nilなら全期間で共通の「毎日」か「候補」。
 // Mealは"breakfast"・"lunch"・"dinner"・"candidate"のどれかで、毎日ならnil。
 // "candidate"は日付がnilの行だけが取り、献立の候補を表す。
-// Servingsは献立だけの人数(1〜99)で、nilならレシピの人数に従う。メモ・目印の行は常にnil。
+// Servingsは献立だけの人数(0.1〜99、小数第1位まで)で、nilならレシピの人数に従う。メモ・目印の行は常にnil。
 // IngredientChangesは献立だけの材料の変更で、メモの行はAddedだけを持ち(Removedは常に空)、目印の行は常に空。
 // Markerは目印の種類("inventory"(ここで在庫確認)か"shopping"(ここまで買い物))で、目印の行だけが持つ。
 // 目印の行は日付の朝・昼・夜にだけ置け、種類ごとに1行までしか無い。
@@ -14,7 +14,7 @@ type Plan struct {
 	Meal              *string               `json:"meal"`
 	RecipeID          *int64                `json:"recipe_id"`
 	Memo              *string               `json:"memo"`
-	Servings          *int64                `json:"servings"`
+	Servings          *float64              `json:"servings"`
 	IngredientChanges PlanIngredientChanges `json:"ingredient_changes"`
 	Marker            *string               `json:"marker"`
 }
