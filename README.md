@@ -10,8 +10,10 @@
 
 ## 必要環境
 
-- Go 1.26 以上
+- Docker(Windows では Docker Desktop)
 - make(Git Bash または WSL から実行)
+
+`go build ./...` などでGoのコードを直接確かめるときは、Go 1.26 以上も要る。
 
 ## 同梱ライブラリ
 
@@ -31,27 +33,15 @@ CDNは使わず、配布ファイルを無編集のまま `web/static/vendor/` �
 make run
 ```
 
-`http://localhost:8082/` を開く。DBは `data/kondate.db` に自動で作られる。HTML/JSは保存するだけで反映され、Goのコードを変えたときは再起動する。
+`make run` は `Dockerfile` でイメージを作り、コンテナを起動する。起動したら `http://localhost:8082/` を開く。DBは `data/kondate.db` に自動で作られる。HTML/JSは保存するだけで反映される。Goのコードを変えたときは、Ctrl+C で止めてから `make run` をやり直す。
 
-環境変数で設定を変えられる。
+アプリの設定は環境変数で変える。`make run` がコンテナに渡すのは `DEV_MODE=1` だけである。
 
 | 変数 | 既定値 | 内容 |
 |---|---|---|
-| `KONDATE_ADDR` | `:8080` | 待ち受けアドレス。`make run` では `:8082` |
-| `KONDATE_DB_PATH` | `data/kondate.db` | SQLiteファイルのパス |
+| `KONDATE_ADDR` | `:8080` | 待ち受けアドレス。`make run` はコンテナの8080番をPCの8082番で公開する |
+| `KONDATE_DB_PATH` | `data/kondate.db` | SQLiteファイルのパス。Dockerのイメージでは `/data/kondate.db` |
 | `DEV_MODE` | (未設定) | `1` のとき画面ファイルをディスクから配信する。`make run` では自動で `1` |
-
-## Windowsでの稼働(Dockerでの稼働に移るまでのつなぎ)
-
-1. `make build-win` を実行すると `bin/kondate-supporter-windows.exe` ができる。動かしている間は上書きできないので、先に止めておく。
-2. 任意のフォルダへコピーして実行する。画面はexeに含まれているので、コピーするのはexe1つだけでよい。コンソールウィンドウは出ず、バックグラウンドで動く。
-3. 初回起動時のWindowsファイアウォールの確認で「プライベートネットワーク」を許可すると、LAN内のスマホ・タブレットから `http://<PCのIPアドレス>:8080/` で使える。
-4. DBは実行時のカレントディレクトリからの `data\kondate.db` に作られる。開発用DBと分けたいときや場所を固定したいときは `KONDATE_DB_PATH` を指定する。
-5. 開発用の `make run` は `:8082` で待ち受けるので、このexe(`:8080`)と同時に動かせる。
-
-- **ログ**: DBと同じフォルダの `kondate.log`(既定では `data\kondate.log`)に、起動メッセージ・サーバーエラーの詳細・起動に失敗した理由を追記する。ブラウザで開けないときは、まずこのファイルの末尾を見る(ポート使用中などの理由もここに出る)。
-- **止め方**: ウィンドウが無いので、タスクマネージャーの「詳細」タブで `kondate-supporter-windows.exe` を選んで「タスクの終了」を押すか、`taskkill /F /IM kondate-supporter-windows.exe` を実行する。
-- **ログオン時の自動起動**: `Win+R` で `shell:startup` を開き、exeのショートカットを置く。ショートカットのプロパティの「作業フォルダー」に、exeを置いたフォルダを指定する(DBとログが毎回同じ場所にできるようにするため)。
 
 ## Dockerでの稼働
 

@@ -9,7 +9,6 @@ $exe = "bin\kondate-supporter-preview.exe"
 # 並行する別のworktreeでも、それぞれのプレビューが動いている。
 # 前回のプレビュー用サーバーが残っていると、exeの上書きビルドに失敗し、ポートも埋まったまま古い画面を配信し続ける。
 # プロセス名だけで止めるとほかのworktreeのプレビューまで止めてしまうので、このworktreeのexeのパスと一致するものだけを止める。
-# 開発サーバー(kondate-supporter)とは名前が違うので巻き込まない。
 $exeFull = [System.IO.Path]::GetFullPath($exe)
 Get-Process kondate-supporter-preview -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and ($_.Path -ieq $exeFull) } |
