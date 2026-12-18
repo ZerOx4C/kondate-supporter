@@ -102,7 +102,7 @@ function showToast(element, message) {
 
 // 閲覧表示で出す数量の文字列。nullならnull。
 // 1より小さく、1/2・1/3・1/4・1/8のどれかとの差が0.02以内なら半角の「1/3」の形にする(4つの分数は0.04以上離れているので、当たるのは高々1つ)。
-// それ以外は、roundなら小数第1位に四捨五入、でなければ値のまま。
+// それ以外は、roundが数ならその小数桁(集計は2)に、trueなら小数第1位に四捨五入、falseなら値のまま。
 // 分数かどうかは丸める前の値で決める(丸めると1/4が0.3で1/3と、1/8が0.1で見分けられないため)
 const SHOWN_FRACTION_DENOMINATORS = [2, 3, 4, 8];
 function quantityText(quantity, round) {
@@ -112,7 +112,9 @@ function quantityText(quantity, round) {
     const d = SHOWN_FRACTION_DENOMINATORS.find((d) => Math.abs(quantity - 1 / d) <= 0.02 + 1e-9);
     if (d !== undefined) return "1/" + d;
   }
-  return String(round ? Math.round(quantity * 10) / 10 : quantity);
+  if (!round) return String(quantity);
+  const scale = round === true ? 10 : 10 ** round;
+  return String(Math.round(quantity * scale) / scale);
 }
 
 // 書式に数量(数、または quantityText の文字列)を当てはめて量の文字列に戻す。数量がnullなら書式のまま

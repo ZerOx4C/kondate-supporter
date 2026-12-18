@@ -193,12 +193,15 @@ function computeDiff(group) {
   return { kind: "value", value: amount - group.amounts.total };
 }
 
+// 集計で数量を四捨五入する小数の桁数
+const SUMMARY_DECIMALS = 2;
+
 // 買い物リストに出すか。差分が四捨五入して0より小さいものは、その絶対値を足りない量にする。
 // 在庫を換算できない・数が無いものは、合計の全量を足りない量にして、在庫の側の警告の文言を添える
 function shoppingItem(group) {
   const diff = computeDiff(group);
   if (diff.kind === "warn") return { amount: group.amounts.total, stockWarning: diff.label };
-  if (diff.value < 0 && Math.round(-diff.value * 10) > 0) return { amount: -diff.value, stockWarning: null };
+  if (diff.value < 0 && Math.round(-diff.value * 100) > 0) return { amount: -diff.value, stockWarning: null };
   return null;
 }
 
@@ -214,7 +217,7 @@ function shoppingEntries() {
 
 // 買い物リストの足りない量の文字(表とコピーで共用する)
 function shoppingAmountText(group, item) {
-  return formatAmount(group.unit, quantityText(item.amount, true));
+  return formatAmount(group.unit, quantityText(item.amount, SUMMARY_DECIMALS));
 }
 
 // 買い物リストモードの足りない量。警告が重なるときもアイコンは1つにし、理由を「。」でつなぐ
@@ -237,11 +240,11 @@ function renderDiff(td, group) {
     return;
   }
   const abs = Math.abs(diff.value);
-  if (Math.round(abs * 10) === 0) return;
+  if (Math.round(abs * 100) === 0) return;
   const badge = document.createElement("span");
   badge.className = "diff-badge " + (diff.value > 0 ? "diff-surplus" : "diff-shortage");
   badge.title = "在庫との差分";
-  badge.textContent = formatAmount(group.unit, (diff.value > 0 ? "+" : "-") + quantityText(abs, true));
+  badge.textContent = formatAmount(group.unit, (diff.value > 0 ? "+" : "-") + quantityText(abs, SUMMARY_DECIMALS));
   td.appendChild(badge);
 }
 
@@ -249,7 +252,7 @@ function renderAmount(td, group) {
   const { total, excluded } = group.amounts;
   td.replaceChildren();
   if (excluded) td.appendChild(createWarningIcon());
-  td.appendChild(document.createTextNode(formatAmount(group.unit, quantityText(total, true))));
+  td.appendChild(document.createTextNode(formatAmount(group.unit, quantityText(total, SUMMARY_DECIMALS))));
 }
 
 function updateWarning() {
@@ -835,8 +838,8 @@ function fillBreakdown(target) {
   const items = [];
   for (const entry of group.amounts.entries.values()) {
     const parts = [];
-    if (entry.hasIncluded) parts.push(formatAmount(group.unit, quantityText(entry.included, true)));
-    for (const [format, quantity] of entry.excluded) parts.push(formatAmount(format, quantityText(quantity, true)));
+    if (entry.hasIncluded) parts.push(formatAmount(group.unit, quantityText(entry.included, SUMMARY_DECIMALS)));
+    for (const [format, quantity] of entry.excluded) parts.push(formatAmount(format, quantityText(quantity, SUMMARY_DECIMALS)));
     items.push(createBreakdownItem(entry, parts.join("、"), entry.excluded.size > 0));
   }
   $("breakdown-list").replaceChildren(...items);
