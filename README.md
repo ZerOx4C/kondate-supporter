@@ -2,11 +2,12 @@
 
 家庭内LAN限定・個人利用の献立管理ツール。Dockerで動かすPCにデプロイして常時稼働させる想定。
 
-以前の実装を `kondate-supporter-old` として退避し、再構築中。
+## 現在の機能
 
-## 現在の機能(v1: レシピ登録)
-
-- レシピ(タイトル+自由テキスト)の登録・一覧・詳細表示・編集・削除
+- レシピを材料・本文・画像・タグ付きで登録し、探して見る
+- 日ごとに献立を組み、要る材料を集計して買い物リストにする
+- 在庫を記録する
+- レシピをまとめて取り込み、統計を見る
 
 ## 必要環境
 
@@ -45,20 +46,22 @@ make run
 
 ## Dockerでの稼働
 
-デプロイ先のPCで、このリポジトリとcompose用リポジトリを兄弟のフォルダに置き、compose側から `build` でイメージを作る。compose用リポジトリに置く `compose.yaml` の例:
+デプロイ先のPCにこのリポジトリを置き、Docker Composeでイメージを作って起動する。このリポジトリの1つ上のフォルダに置く `compose.yaml` の例:
 
 ```yaml
 services:
   kondate-supporter:
-    build: ../kondate-supporter
+    build: ./kondate-supporter
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     volumes:
       - ./data/kondate-supporter:/data
-    # リバースプロキシと同じネットワークにつなぎ、コンテナの8080番へ転送させる。
-    # 直接開いて試すときは ports: ["8080:8080"] を足す。
 ```
+
+`docker compose up -d --build` で起動し、`http://<PCのアドレス>:8080/` を開く。
 
 - **DB**: マウントしたフォルダの `kondate.db`。無ければ起動時に空のDBが作られる。
 - **DBの差し替え**: コンテナを止める → マウントしたフォルダに `kondate.db` を置く(同じフォルダに `kondate.db-journal` が残っていれば消す)→ 起動する。起動時にマイグレーションが走り、古いDBも今のスキーマに上がる。
 - **ログ**: `docker compose logs kondate-supporter` で見る。
-- **更新**: このリポジトリを `git pull` してから、compose側で `docker compose up -d --build` を実行する。
+- **更新**: このリポジトリを `git pull` してから、`compose.yaml` のフォルダで `docker compose up -d --build` を実行する。
