@@ -198,13 +198,13 @@ export function mount(ctx) {
 
   // 一覧・献立・集計・クイックサマリから来たときだけブラウザの戻るで戻る(一覧の絞り込み条件や集計の期間などをURLごと残すため)
   // ctx.from は、この履歴の項目へ最初に来たときの画面(タグの札で一覧へ移ってから戻ったとき・再読み込みでも変わらない)
-  const cameFrom = { "/recipes": "list", "/plans.html": "plans", "/summary.html": "summary", "/quick-summary": "quick", "/": "quick" }[ctx.from] ?? null;
+  const cameFrom = { "/recipes": "list", "/plans": "plans", "/summary": "summary", "/quick-summary": "quick", "/": "quick" }[ctx.from] ?? null;
 
   // 戻り先。?plan_id= なら集計・クイックサマリから来たときはその画面、ほかは献立。?plan_id= が無ければ献立から来たときだけ献立、ほかは一覧
   const backTo = planId !== null
     ? (cameFrom === "summary" || cameFrom === "quick" ? cameFrom : "plans")
     : (cameFrom === "plans" ? "plans" : "list");
-  const backHref = { list: "/recipes", plans: "/plans.html", summary: "/summary.html", quick: "/quick-summary" }[backTo];
+  const backHref = { list: "/recipes", plans: "/plans", summary: "/summary", quick: "/quick-summary" }[backTo];
   // 新しいタブで開いた詳細か(一覧・献立・集計・クイックサマリから来て、タブの履歴が1件のとき)。
   // タブの最初の履歴に印を残し、タグの札で一覧へ移ってから戻ったときや再読み込みでも同じに扱う
   const openedInTab = cameFrom !== null && (history.length === 1 || history.state?.openedInTab === true);
@@ -489,7 +489,7 @@ export function mount(ctx) {
   }
 
   // 閲覧表示に出す材料の行。献立の行から開いたときは、削除状態の材料(removed)を元の位置に残し、追加した材料(added)を同じ名前の材料の行のすぐ下に足す(同じ名前が無ければ末尾)。
-  // 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は summary.js の planIngredients・plan-edit.js の材料のダイアログと同じ。quick-summary.js の材料の変更の印も同じ。変えるときは4か所を直す
+  // 削除状態の組と照らす番号の数え方(レシピの材料の全行を並び順に、同じ名前の中で何番目か)は pages/summary.js の planIngredients・plan-edit.js の材料のダイアログと同じ。pages/quick-summary.js の材料の変更の印も同じ。変えるときは4か所を直す
   function planIngredientRows(recipe, scale) {
     if (plan === null) return recipe.ingredients.map((ingredient) => ({ ingredient, removed: false, added: false }));
     const changes = plan.ingredient_changes;

@@ -1,11 +1,11 @@
-"use strict";
-// 献立の行の編集の部品。編集ボタンのポップアップと、そこから開く人数・材料・メモのダイアログ。献立と集計で読み込む。
-// ダイアログの要素はこのファイルのJSが作る(見た目は base.css)。部品はパネルのDOMではなく、献立に置いた1件のJSON(APIの応答の形)と
+// 献立の行の編集の部品。編集ボタンのポップアップと、そこから開く人数・材料・メモのダイアログ。献立と集計の画面(pages/plans.js・pages/summary.js)が import する ES module。
+// ダイアログの要素はこのファイルのJSが作り、画面の要素(options.root)の中に置く(見た目は base.css)。状態は setupPlanEdit を呼ぶたびに作る閉じた変数だけに持ち、
+// 要素は options.root の中から探すので、同じ文書で画面を作り直しても前の画面の部品とぶつからない。部品はパネルのDOMではなく、献立に置いた1件のJSON(APIの応答の形)と
 // レシピ(メモならnull)を受けて開き、保存・削除の結果をコールバックで画面へ返す。画面の要素IDと画面の状態は参照しない
 
 // レシピの材料それぞれの、同じ名前の中で並び順の何番目か(0始まり。数の無い行も数える)。
-// 材料のダイアログと献立の材料の印で使う。数え方は summary.js・recipe.js・pages/quick-summary.js とそろえる(変えるときは4か所を直す)
-function occurrencesOf(ingredients) {
+// 材料のダイアログと献立の材料の印で使う。数え方は pages/summary.js・pages/recipe.js・pages/quick-summary.js とそろえる(変えるときは4か所を直す)
+export function occurrencesOf(ingredients) {
   const seen = new Map();
   return ingredients.map((i) => {
     const n = seen.get(i.name) ?? 0;
@@ -15,7 +15,7 @@ function occurrencesOf(ingredients) {
 }
 
 // 材料変更のダイアログでレシピの材料の量を出す文字列。詳細(?plan_id=)の閲覧表示と同じ規則にする
-// (直すときは recipe.js の planScale・scaleQuantity・renderViewIngredients も直す)。
+// (直すときは pages/recipe.js の planScale・scaleQuantity・renderViewIngredients も直す)。
 // 献立の人数がレシピと違い、レシピの人数が0より大きいときだけ「献立の人数÷レシピの人数」倍にして小数第1位に丸める
 function planAmountText(format, quantity, recipeServings, planServings) {
   const changed = planServings !== null && recipeServings > 0 && planServings !== recipeServings;
@@ -23,7 +23,9 @@ function planAmountText(format, quantity, recipeServings, planServings) {
   return formatAmount(format, quantityText(scaled, changed));
 }
 
-// 部品を作り、ダイアログの要素を body の末尾に足す。options:
+// 部品を作り、ダイアログの要素を options.root の末尾に足す。options:
+// - root: ダイアログを置く画面の要素(SPAの ctx.root)。画面を離れると要素ごと取り除かれる
+// - signal: 画面を離れると中断される AbortSignal(ctx.signal)。中断の後に送信が終わっても、画面へのコールバックは呼ばない
 // - canOperate(): 画面が今操作を受け付けるか(読み込み中・保存中・ドラッグ中でないか)。編集ボタンを押したときとポップアップの項目を押したときに見る
 // - setBusy(busy): 部品が送信を始める(true)・終える(false)ときに呼ぶ。画面の保存中の状態に使う
 // - onSaved(plan): 人数・材料・メモの保存が成功したとき、応答の1件を渡す。ダイアログを閉じる前に呼ぶ
@@ -34,12 +36,16 @@ function planAmountText(format, quantity, recipeServings, planServings) {
 // - memoFallbackFocus: メモのダイアログを閉じるとき、開いたボタンが無くなっていたらフォーカスを移す要素(無くてよい)
 // 戻り値の open(plan, recipe, opener) でポップアップを開き、openMemoAdd(opener) でメモを追加するダイアログを開く。
 // opener は開いたボタンで、閉じたときにフォーカスを戻す
-function setupPlanEdit(options) {
+export function setupPlanEdit(options) {
+  const root = options.root;
+  const signal = options.signal;
+  // 画面の要素の中から探す(文書全体の getElementById は使わない)
+  const $ = (id) => root.querySelector("#" + id);
   const create = (html) => {
     const template = document.createElement("template");
     template.innerHTML = html.trim();
     const dialog = template.content.firstElementChild;
-    document.body.appendChild(dialog);
+    root.appendChild(dialog);
     return dialog;
   };
   const save = '<i class="ti ti-device-floppy" aria-hidden="true"></i>保存';
@@ -183,11 +189,13 @@ function setupPlanEdit(options) {
         const res = editing
           ? await api("PUT", "/api/plans/" + editing.id + "/memo", { memo: input.value })
           : await api("POST", "/api/plans", { date: null, meal: "candidate", memo: input.value, index: 0 });
+        if (signal.aborted) return;
         if (editing) options.onSaved(res);
         else options.onAdded(res);
         setBusy(false);
         close();
       } catch (err) {
+        if (signal.aborted) return;
         error.textContent = "メモを" + (editing ? "保存" : "追加") + "できませんでした: " + err.message;
         input.disabled = false;
         cancel.disabled = false;
@@ -256,10 +264,12 @@ function setupPlanEdit(options) {
       for (const c of controls) c.disabled = true;
       try {
         const res = await api("PUT", "/api/plans/" + target.id + "/servings", { servings: value });
+        if (signal.aborted) return;
         options.onSaved(res);
         setBusy(false);
         close();
       } catch (err) {
+        if (signal.aborted) return;
         error.textContent = "人数を保存できませんでした: " + err.message;
         for (const c of controls) c.disabled = false;
         reset.disabled = target.servings === null;
@@ -486,10 +496,12 @@ function setupPlanEdit(options) {
           removed: removedPairs(),
           added: addedRows(),
         });
+        if (signal.aborted) return;
         options.onSaved(res);
         setBusy(false);
         close();
       } catch (err) {
+        if (signal.aborted) return;
         error.textContent = "材料を保存できませんでした: " + err.message;
         setDisabled(false);
         saveButton.focus();
@@ -554,10 +566,12 @@ function setupPlanEdit(options) {
         await api("DELETE", "/api/plans/" + plan.id);
       } catch (err) {
         setBusy(false);
+        if (signal.aborted) return;
         options.onDeleteFailed(plan, err);
         return;
       }
       setBusy(false);
+      if (signal.aborted) return;
       options.onDeleted(plan.id);
     });
     servings.addEventListener("click", () => {

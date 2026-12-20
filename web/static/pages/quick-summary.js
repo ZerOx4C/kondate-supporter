@@ -3,7 +3,7 @@
 export const title = "クイックサマリ";
 
 export const css = `
-  /* パネル・日の枠・帯の見た目は plans.html の閲覧と同じ(同じクラス名で写している。直すときは両方を直す) */
+  /* パネル・日の枠・帯の見た目は 献立の画面(pages/plans.js)の閲覧と同じ(同じクラス名で写している。直すときは両方を直す) */
   .plan-list { list-style: none; margin: 0; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; min-height: 3rem; border: 1px solid #ccc; border-radius: 8px; }
   .plan-panel { display: flex; align-items: center; background: #fff; border: 1px solid #999; border-radius: 8px; overflow: hidden; }
   .plan-panel-link, .plan-panel-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.5rem 0 0; color: inherit; text-decoration: none; border-radius: 0; }
@@ -69,10 +69,10 @@ export const html = `
   <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
   <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
     <a class="button icon-only" href="/quick-summary" aria-current="page" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans.html" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="/plans" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
     <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
     <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary.html" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="/summary" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
   </nav>
 </header>
 
@@ -142,11 +142,11 @@ export function mount(ctx) {
   // 前日準備は今日と明日の間の独立したエリアに出し、項目ごとにチェックを付けられる。付いて見えるのは、最後にチェックした時刻が今日(朝4時区切り)のものだけ。
   // 今日は朝4時区切り(端末の時刻から4時間引いた日付)。開いたときと、戻るでキャッシュから復元されたときに決め直して読み直す。
   // 開いたときだけ、献立と前日準備が届くまでスケルトンを出す(HTMLに直接書いてあり、JSでは出し直さない)。
-  // パネルの見せ方は plans.js の閲覧と同じ(plans.js のパネルは編集の状態と結び付いているので写している。直すときは両方を直す)
+  // パネルの見せ方は pages/plans.js の閲覧と同じ(pages/plans.js のパネルは編集の状態と結び付いているので写している。直すときは両方を直す)
 
   const MEALS = [["breakfast", "朝"], ["lunch", "昼"], ["dinner", "夜"]];
   const DAY_START_HOUR = 4;
-  // 目印の種類ごとのアイコンと名前(plans.js の MARKERS と同じ)
+  // 目印の種類ごとのアイコンと名前(pages/plans.js の MARKERS と同じ)
   const MARKERS = [
     ["inventory", "ti-fridge", "ここで在庫確認"],
     ["shopping", "ti-shopping-cart", "ここまで買い物"],
@@ -160,7 +160,7 @@ export function mount(ctx) {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() - DAY_START_HOUR);
   }
 
-  // 同じ名前の中で並び順の何番目か。数え方は plan-edit.js・summary.js・recipe.js とそろえる(変えるときは4か所を直す)
+  // 同じ名前の中で並び順の何番目か。数え方は plan-edit.js・pages/summary.js・recipe.js とそろえる(変えるときは4か所を直す)
   function occurrencesOf(ingredients) {
     const seen = new Map();
     return ingredients.map((i) => {
@@ -188,7 +188,7 @@ export function mount(ctx) {
     return placeholder;
   }
 
-  // textはtitleと読み上げ名の文(レシピは「材料を変更」、メモは「材料を設定」。plans.js と同じ)
+  // textはtitleと読み上げ名の文(レシピは「材料を変更」、メモは「材料を設定」。pages/plans.js と同じ)
   function createIngredientsMark(text) {
     const mark = document.createElement("span");
     mark.className = "plan-ingredients-mark";

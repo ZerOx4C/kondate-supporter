@@ -11,6 +11,8 @@ const routes = {
   "/import": () => import("/pages/import.js"),
   "/recipes": () => import("/pages/recipes.js"),
   "/recipe": () => import("/pages/recipe.js"),
+  "/plans": () => import("/pages/plans.js"),
+  "/summary": () => import("/pages/summary.js"),
 };
 
 const SITE_NAME = "kondate-supporter";
@@ -19,6 +21,10 @@ const SCROLL_KEY = "kondate.router.scroll";
 const app = document.getElementById("app");
 const pageStyle = document.createElement("style");
 document.head.append(pageStyle);
+
+// 履歴の項目ごとの、画面が残したい状態(ctx.saveState)。戻る・進むで同じ項目へ来たときに ctx.state で返す。
+// 再読み込みや新しいタブでは引き継がない(旧HTMLの画面でbfcacheが効かずに開き直したときと同じに、既定の状態から始める)ので、文書の中だけに持つ
+const pageStates = new Map();
 
 // 今の画面。{ path, key(履歴の項目), idx(履歴の中の位置), cleanup, guard(離れる前に確認するか) }
 let current = null;
@@ -60,10 +66,17 @@ window.addEventListener("pagehide", () => {
 });
 
 // 画面を離れるときの片付け。ctx で付けたリスナー・タイマー・onCleanup の処理を外し、開いたダイアログを閉じる
-function createContext(root, from, restoring, scrollY) {
+function createContext(root, from, restoring, scrollY, key) {
   const controller = new AbortController();
   const cleanups = [];
   const timers = new Set();
+  // restoreScroll で戻すのは1回だけ。待つ間に利用者がスクロールの操作をしたら戻さない(操作した位置を優先する)
+  let scrollRestored = false;
+  let userScrolled = false;
+  const onUserScroll = () => { userScrolled = true; };
+  for (const type of ["wheel", "touchmove", "keydown"]) {
+    window.addEventListener(type, onUserScroll, { passive: true, once: true, signal: controller.signal });
+  }
   let guard = null;
   const ctx = {
     root,
@@ -72,8 +85,18 @@ function createContext(root, from, restoring, scrollY) {
     // 戻る・進む・再読み込みで、前に開いた履歴の項目をもう一度出したか
     restoring,
     // この項目で覚えていたスクロール位置へ移す。読み込みの後に中身を出す画面が、中身を出した後に呼ぶ
+    // (差し替えの直後は中身が短くて端で止まり、中身が入るとスクロールアンカリングでもずれるため)。効くのは最初の1回だけで、
+    // それまでに利用者がホイール・タッチ・キーで操作していたら何もしない
     restoreScroll() {
-      if (!controller.signal.aborted && scrollY) window.scrollTo(0, scrollY);
+      if (scrollRestored || controller.signal.aborted) return;
+      scrollRestored = true;
+      if (!userScrolled && scrollY) window.scrollTo(0, scrollY);
+    },
+    // この履歴の項目で前に saveState した状態。新しく移ったとき・再読み込みのときは null
+    state: pageStates.has(key) ? pageStates.get(key) : null,
+    // この履歴の項目の状態を覚える(戻る・進むで来たときに ctx.state で返す)。画面を離れる前(onCleanup の中)に呼んでよい
+    saveState(state) {
+      if (key) pageStates.set(key, state);
     },
     // 離れる前に確認するか(true で確認)を返す関数を登録する。殻の中での移動・戻る・進むで window.confirm を出す
     // (再読み込み・タブを閉じる・殻の外への移動は、画面が beforeunload で確認する)
@@ -183,7 +206,7 @@ async function render(scrollY, animate, restoring) {
     pageStyle.textContent = page.css || "";
     document.title = page.title ? page.title + " - " + SITE_NAME : SITE_NAME;
     app.append(root);
-    const { ctx, cleanup, shouldConfirm } = createContext(root, from, restoring, scrollY);
+    const { ctx, cleanup, shouldConfirm } = createContext(root, from, restoring, scrollY, key);
     current = { path, key, idx, cleanup, guard: shouldConfirm };
     try {
       const unmount = page.mount(ctx);

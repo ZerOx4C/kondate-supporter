@@ -220,8 +220,9 @@ function savePeriod(start, days) {
 // 期間選択UI。groupは期間の枠で、中の部品はクラスで探す(common.jsは画面の要素IDを参照しない)。
 // 利用者の操作で期間が変わったとき、保存と枠の表示の更新の後にonChangeを呼ぶ。
 // 期間に端末の今日が無いときは今日に近付く方の矢印を、あるときは中央の部分を強調する(期間を変えたとき・画面に戻ったときに判定し直す)。
-// period() は今の期間、reload() は覚えた期間の読み直し(変わったらtrue。onChangeは呼ばない)
-function setupPeriodPicker(group, onChange) {
+// period() は今の期間、reload() は覚えた期間の読み直し(変わったらtrue。onChangeは呼ばない)。
+// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに document・window に付けたリスナーを外す
+function setupPeriodPicker(group, onChange, signal) {
   const prev = group.querySelector(".period-prev");
   const next = group.querySelector(".period-next");
   const startButton = group.querySelector(".period-start");
@@ -353,8 +354,8 @@ function setupPeriodPicker(group, onChange) {
   // 開いたまま日付をまたいでも今日の向きを合わせ直す(タブやアプリから戻ったとき・戻るでキャッシュから復元されたとき)
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") markToday();
-  });
-  window.addEventListener("pageshow", markToday);
+  }, { signal });
+  window.addEventListener("pageshow", markToday, { signal });
 
   render();
   return {

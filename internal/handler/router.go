@@ -10,7 +10,7 @@ const devModeStyle = "body { background: #fff url(\"dev-mode.svg\") repeat; }\n"
 
 // spaPaths はSPAの殻(index.html)の中で表示する画面のパス(`/` もクイックサマリの殻として別に登録する)。web/static/router.js の routes と同じものを並べる。
 // 再読み込み・直接開く・新しいタブで開くときも、殻を返してルーターに画面を出させる。
-var spaPaths = []string{"/quick-summary", "/inventory", "/recipes", "/recipe", "/stats", "/import"}
+var spaPaths = []string{"/quick-summary", "/inventory", "/recipes", "/recipe", "/stats", "/import", "/plans", "/summary"}
 
 // movedPages はSPAへ移した画面の旧URLと、移った先のパス。旧URLのブックマークや開いたままのタブから来ても新しい画面を出す。
 var movedPages = map[string]string{
@@ -20,6 +20,8 @@ var movedPages = map[string]string{
 	"/recipe.html":        "/recipe",
 	"/stats.html":         "/stats",
 	"/import.html":        "/import",
+	"/plans.html":         "/plans",
+	"/summary.html":       "/summary",
 }
 
 // NewRouter はルーティングを登録したhttp.Handlerを返す。
