@@ -8,6 +8,16 @@ import (
 // devModeStyle は開発モードの画面の背景に敷く模様のCSS。
 const devModeStyle = "body { background: #fff url(\"dev-mode.svg\") repeat; }\n"
 
+// spaPaths はSPAの殻(index.html)の中で表示する画面のパス。web/static/router.js の routes と同じものを並べる。
+// 再読み込み・直接開く・新しいタブで開くときも、殻を返してルーターに画面を出させる。
+var spaPaths = []string{"/stats", "/import"}
+
+// movedPages はSPAへ移した画面の旧URLと、移った先のパス。旧URLのブックマークや開いたままのタブから来ても新しい画面を出す。
+var movedPages = map[string]string{
+	"/stats.html":  "/stats",
+	"/import.html": "/import",
+}
+
 // NewRouter はルーティングを登録したhttp.Handlerを返す。
 func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHandler, plans *PlanHandler, settings *IngredientSettingHandler, prepTodos *PrepTodoHandler, inventory *InventoryHandler, devMode bool) http.Handler {
 	mux := http.NewServeMux()
@@ -55,6 +65,12 @@ func NewRouter(staticFS fs.FS, staticETags map[string]string, recipes *RecipeHan
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/quick-summary.html", http.StatusFound)
 	})
+	for _, p := range spaPaths {
+		mux.Handle("GET "+p, shellHandler(staticFS, staticETags))
+	}
+	for old, p := range movedPages {
+		mux.HandleFunc("GET "+old, redirectTo(p))
+	}
 	mux.Handle("GET /", staticHandler(staticFS, staticETags))
 
 	return mux
@@ -68,5 +84,16 @@ func devModeCSS(devMode bool) http.HandlerFunc {
 		if devMode {
 			_, _ = w.Write([]byte(devModeStyle))
 		}
+	}
+}
+
+// redirectTo はクエリを残したまま path へ移す。
+func redirectTo(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		target := path
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 	}
 }

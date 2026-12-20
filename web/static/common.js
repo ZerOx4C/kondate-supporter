@@ -1,5 +1,5 @@
 "use strict";
-// 画面によらない共通部品。画面ごとのJSより先に読み込む
+// 画面によらない共通部品。画面ごとのJSより先に読み込む(SPAの殻 index.html では router.js より先に読み込む)
 
 const $ = (id) => document.getElementById(id);
 
@@ -79,12 +79,13 @@ async function toJpeg(file) {
   return blob;
 }
 
-// ページの先頭から下へスクロールしているときだけボタンを出し、押すと先頭へ戻す
-function setupScrollTop(button) {
+// ページの先頭から下へスクロールしているときだけボタンを出し、押すと先頭へ戻す。
+// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
+function setupScrollTop(button, signal) {
   const update = () => { button.hidden = window.scrollY <= 0; };
   update();
-  window.addEventListener("scroll", update, { passive: true });
-  window.addEventListener("pageshow", update);
+  window.addEventListener("scroll", update, { passive: true, signal });
+  window.addEventListener("pageshow", update, { signal });
   button.addEventListener("click", () => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });

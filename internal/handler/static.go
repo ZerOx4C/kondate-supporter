@@ -54,3 +54,17 @@ func staticHandler(fsys fs.FS, etags map[string]string) http.Handler {
 		files.ServeHTTP(w, r)
 	})
 }
+
+// shellPath はSPAの殻のHTMLの、fs.FS上のパス。
+const shellPath = "index.html"
+
+// shellHandler は、どの画面のパスで呼ばれても殻のHTMLを返す。キャッシュとETagの扱いは staticHandler と同じ。
+func shellHandler(fsys fs.FS, etags map[string]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		if etag, ok := etags[shellPath]; ok {
+			w.Header().Set("ETag", etag)
+		}
+		http.ServeFileFS(w, r, fsys, shellPath)
+	})
+}

@@ -1,5 +1,6 @@
 html { scrollbar-gutter: stable; }
 html:has(dialog[open]:not(.menu)) { overflow: hidden; }
+/* 旧HTMLの画面との間のページ間の演出。殻の中の画面どうしは router.js が document.startViewTransition で同じ演出を付ける */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
 }

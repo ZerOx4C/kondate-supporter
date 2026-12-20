@@ -4,7 +4,7 @@
 
 - バックエンド: Go + 標準 `net/http` のみ(Gin/Echo等のWebフレームワークは導入しない)
 - DB: SQLite、ドライバは `modernc.org/sqlite`(CGO不要で、Docker・Windows向けに静的バイナリ1つでビルドできるため。`mattn/go-sqlite3` はCGOが要るため不採用)
-- フロントエンド: 素のHTML/CSS/JavaScript(フレームワーク・ビルドツール・SPA化なし)
+- フロントエンド: 素のHTML/CSS/JavaScriptのSPA(フレームワーク・ビルドツールなし。画面は自前の小さなルーターで差し替え、画面のJSはビルドせずブラウザのES modulesで読む)
 
 ## 方針
 
