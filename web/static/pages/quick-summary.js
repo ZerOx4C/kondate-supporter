@@ -3,7 +3,7 @@
 export const title = "クイックサマリ";
 
 export const css = `
-  /* パネル・日の枠・帯の見た目は 献立の画面(pages/plans.js)の閲覧と同じ(同じクラス名で写している。直すときは両方を直す) */
+  /* パネル・日の枠・帯の見た目の共通部分は base.css にある。ここには、クイックサマリだけの指定を置く */
   .plan-panel { display: flex; align-items: center; background: #fff; border: 1px solid #999; border-radius: 8px; overflow: hidden; }
   .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark),
   .plan-panel-body:has(> span.plan-ingredients-mark) { padding-right: 0; }
