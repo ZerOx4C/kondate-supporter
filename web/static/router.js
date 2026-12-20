@@ -1,6 +1,6 @@
 // SPAの殻(index.html)の中で画面を差し替えるルーター。
 // 画面は pages/ の ES module で、title・css・html と mount(ctx) を export する(作り方は docs/architecture.md の4節「SPAの殻とルーター」)。
-// ここに無いURLへのリンクは横取りせず、ブラウザがページごと移る(旧HTMLの画面)。
+// ここに無いURLへのリンクは横取りせず、ブラウザがページごと移る。
 
 // パスと画面のモジュール。Go側の spaPaths(internal/handler/router.go)と同じものを並べる
 const routes = {
@@ -15,15 +15,30 @@ const routes = {
   "/summary": () => import("/pages/summary.js"),
 };
 
+// 上部の行(index.html の #main-bar)を出す画面。今いる画面のリンクに aria-current="page" を付ける
+const MAIN_BAR_PATHS = ["/", "/quick-summary", "/plans", "/recipes", "/inventory", "/summary"];
+
 const SITE_NAME = "kondate-supporter";
 const SCROLL_KEY = "kondate.router.scroll";
 
 const app = document.getElementById("app");
 const pageStyle = document.createElement("style");
 document.head.append(pageStyle);
+const mainBar = document.getElementById("main-bar");
+setupMainMenu(document.getElementById("menu-button"), document.getElementById("main-menu"), "left");
+setupPageNav(document.getElementById("page-nav"));
+
+function updateMainBar(path) {
+  const active = path === "/" ? "/quick-summary" : path;
+  mainBar.hidden = !MAIN_BAR_PATHS.includes(path);
+  for (const a of mainBar.querySelectorAll("#page-nav a")) {
+    if (a.getAttribute("href") === active) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
 
 // 履歴の項目ごとの、画面が残したい状態(ctx.saveState)。戻る・進むで同じ項目へ来たときに ctx.state で返す。
-// 再読み込みや新しいタブでは引き継がない(旧HTMLの画面でbfcacheが効かずに開き直したときと同じに、既定の状態から始める)ので、文書の中だけに持つ
+// 再読み込みや新しいタブでは引き継がない(開き直したときは既定の状態から始める)ので、文書の中だけに持つ
 const pageStates = new Map();
 
 // 今の画面。{ path, key(履歴の項目), idx(履歴の中の位置), cleanup, guard(離れる前に確認するか) }
@@ -174,7 +189,7 @@ function entryFrom() {
   return state && "from" in state ? state.from : referrerPath();
 }
 
-// 画面の差し替え。同じ文書の中ではクロスフェード(base.css の @view-transition と同じ既定の演出)を付ける。
+// 画面の差し替え。同じ文書の中ではクロスフェードを付ける。
 // 動きを減らす設定・非対応のブラウザ・殻を開いたときは演出なしで差し替える
 async function render(scrollY, animate, restoring) {
   const seq = ++navSeq;
@@ -184,7 +199,7 @@ async function render(scrollY, animate, restoring) {
   const from = entryFrom();
   const load = routes[path];
   if (!load) {
-    // 殻の外の画面(旧HTMLなど)。ページごと開き直す
+    // 殻の外のURL。ページごと開き直す
     location.reload();
     return;
   }
@@ -206,6 +221,7 @@ async function render(scrollY, animate, restoring) {
     pageStyle.textContent = page.css || "";
     document.title = page.title ? page.title + " - " + SITE_NAME : SITE_NAME;
     app.append(root);
+    updateMainBar(path);
     const { ctx, cleanup, shouldConfirm } = createContext(root, from, restoring, scrollY, key);
     current = { path, key, idx, cleanup, guard: shouldConfirm };
     try {

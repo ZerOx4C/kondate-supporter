@@ -37,15 +37,9 @@ export const css = String.raw`
 #day-areas .plan-area-toggle[aria-current="date"] { background: #eef8df; }
 .plan-day-counts { margin-left: auto; display: flex; gap: 0.75rem; font-weight: normal; }
 .plan-day-count { display: inline-flex; align-items: center; gap: 0.2rem; }
-.plan-list { list-style: none; margin: 0; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; min-height: 3rem; border: 1px solid #ccc; border-radius: 8px; }
 .plan-panel { display: flex; align-items: center; background: #fff; border: 1px solid #999; border-radius: 8px; }
 .plan-grip { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; color: #999; }
-.plan-panel-link, .plan-panel-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.5rem 0 0; color: inherit; text-decoration: none; border-radius: 0; }
 .plan-edit { flex: none; border: none; border-radius: 0 8px 8px 0; background: transparent; }
-.plan-panel-link:active { background: #f0f0f0; }
-@media (hover: hover) {
-  .plan-panel-link:hover { background: #f0f0f0; }
-}
 /* 表示モード(画面の要素 .page の data-mode)。閲覧と一括交換では候補の区画・掴む部分・編集ボタンを出さない。
    一括交換はパネルの中身を閲覧と同じ見せ方にし、帯の中のパネルを1枚につないで左端に帯ごとの掴む部分を出し、毎日の区画を隠す。
    閲覧は縮小画像やリンクの背景がパネルの角丸の角にかかるので切る(編集は入る位置の横線がパネルの外に出るので切らない) */
@@ -53,25 +47,14 @@ export const css = String.raw`
 .page:is([data-mode="view"], [data-mode="bulk"]) .plan-panel { overflow: hidden; }
 .page[data-mode="bulk"] #daily-area { display: none; }
 /* 人数の表示はリンクの中にあるので、リンクの高さいっぱいに伸ばし、あるパネルだけリンクの右の余白を外して、右端(個別編集では編集ボタンの手前)まで塗る */
-.plan-panel-link > span.plan-servings, :is(.plan-panel-link, .plan-panel-body) > span.plan-ingredients-mark { align-self: stretch; }
 .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark:not([hidden])),
 .plan-panel-body:has(> span.plan-ingredients-mark:not([hidden])) { padding-right: 0; }
-.plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .period-options-left { display: flex; gap: 0.5rem; }
-#mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
-.plan-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; }
-.plan-thumb-placeholder { display: flex; align-items: center; justify-content: center; background: #eee; color: #999; }
-.plan-servings { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; padding: 0 0.5rem; font: inherit; border: none; border-radius: 0; background: transparent; }
-.plan-panel .plan-servings.changed, .plan-panel .plan-ingredients-mark { color: #1e6b2e; background: #e3f4e3; }
-.plan-ingredients-mark { flex: none; display: inline-flex; align-items: center; padding: 0 0.5rem; }
 .plan-ingredients-mark:not([hidden]) + .plan-servings { margin-left: -0.5rem; }
-.plan-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-grip { touch-action: none; cursor: grab; }
 .plan-panel.plan-dragging { opacity: 0.4; }
 .plan-panel, .plan-list { position: relative; }
 .plan-ghost { position: fixed; margin: 0; z-index: 10; pointer-events: none; list-style: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
-.plan-day { border: 1px solid #ccc; border-radius: 8px; overflow: hidden; }
-.plan-meal { border: none; border-radius: 0; }
 .plan-meal-row { display: flex; }
 .plan-meal-row > .plan-meal { flex: 1; min-width: 0; }
 .plan-meal-row[data-meal="breakfast"] { background: #e7f1f8; }
@@ -98,9 +81,6 @@ export const css = String.raw`
 .plan-ghost.plan-meal-row[data-meal] { background: transparent; border-radius: 8px; overflow: hidden; }
 .plan-ghost .plan-meal { padding: 0; }
 .plan-ghost .plan-bulk-grip { margin: 0; }
-.plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
-.plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
-.plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
 /* 空の帯・空の毎日・空の候補の背景のアイコン。文字コードは同梱の tabler-icons.min.css の ti-haze / ti-sun-high / ti-moon / ti-calendar-plus の値を写したもの */
 .plan-meal:empty::before, #daily-list:empty::before { margin: auto; font-family: "tabler-icons"; font-size: 2rem; line-height: 1; color: rgba(0, 0, 0, 0.15); pointer-events: none; }
 .plan-meal[data-meal="breakfast"]:empty::before { content: "\efaa"; content: "\efaa" / ""; }
@@ -110,14 +90,9 @@ export const css = String.raw`
 /* 候補の枠は目印が常にあるので、目印のほかに何も無いとき(候補の行が0件)に、目印の下の残りの場所にアイコンを出す */
 #candidates:not(:has(> :not(.plan-marker-source)))::before { order: 1; content: "\ebba"; content: "\ebba" / ""; margin: auto; font-family: "tabler-icons"; font-size: 2rem; line-height: 1; color: rgba(0, 0, 0, 0.15); pointer-events: none; }
 /* 在庫確認・買い物の目印。種類ごとの濃い背景に白系の文字とアイコンで、外枠は時間帯によらず背景と同じ色(ドラッグ中の写しも同じ) */
-.plan-marker[data-marker="inventory"] { --marker-color: #0f6e68; }
-.plan-marker[data-marker="shopping"] { --marker-color: #b4530f; }
-.plan-panel.plan-marker { background: var(--marker-color); color: #fff; }
 .plan-list > .plan-panel.plan-marker, .plan-ghost.plan-marker,
 .page[data-mode="bulk"] .plan-meal > .plan-panel.plan-marker:not(:last-child) { border-color: var(--marker-color); }
 .plan-marker .plan-grip { color: rgba(255, 255, 255, 0.75); }
-.plan-marker .plan-thumb-placeholder { background: transparent; color: #fff; }
-.plan-marker .plan-panel-body { padding-right: 0.5rem; }
 .plan-list:not(.plan-meal).drop-target { background: #e8f1ff; border-color: #3b82f6; }
 .plan-meal.drop-target { box-shadow: inset 0 0 0 2px #3b82f6; }
 .plan-panel.drop-before::before, .plan-list.drop-end::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: #3b82f6; }
@@ -130,23 +105,9 @@ export const css = String.raw`
 /* 一括交換に切り替えても、スケルトンだけの帯は空の帯と同じ見た目にし、掴む部分を出さない */
 .page[data-mode="bulk"] .plan-meal:has(> .plan-skeleton) { padding-left: 0.5rem; min-height: 3rem; }
 .page[data-mode="bulk"] .plan-meal:has(> .plan-skeleton) + .plan-bulk-grip { display: none; }
-#page-title { margin: 1rem 0 0; }
 `;
 
 export const html = `
-<header>
-  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
-    <a class="button icon-only" href="/quick-summary" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans" aria-current="page" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
-  </nav>
-</header>
-
-<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="/import">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="/stats">統計を表示する</a></li></ul></dialog>
-
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-calendar-week page-title-icon" aria-hidden="true"></i>献立</h1>
   <div class="period">
@@ -1095,8 +1056,6 @@ export function mount(ctx) {
     }
   }
 
-  setupPageNav($("page-nav"));
-  setupMainMenu($("menu-button"), $("main-menu"), "left", ctx.signal);
   const periodPicker = setupPeriodPicker($("period-range"), () => {
     renderDayAreas();
     loadPlans();
@@ -1146,7 +1105,7 @@ export function mount(ctx) {
     });
   });
 
-  // 殻の文書ごと戻るでキャッシュから復元されたとき(旧HTMLの画面から戻ったときなど)、ほかの画面で変えた期間と、詳細で変えた名前・画像や削除を反映する。
+  // 殻の文書ごと戻るでキャッシュから復元されたとき(外のページから戻ったときなど)、ほかの画面で変えた期間と、詳細で変えた名前・画像や削除を反映する。
   // 期間が変わっていなければ日付の区画は作り直さず(開閉の状態を残す)、失敗しても読み込めていれば前の表示を残す。
   // 変わっていれば期間を変えたときと同じ扱い。今日の見出しは毎回合わせ直す
   ctx.listen(window, "pageshow", (e) => {

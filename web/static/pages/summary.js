@@ -65,7 +65,6 @@ a.breakdown-link:active { background: #f0f0f0; }
 .breakdown-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .breakdown-when { font-size: 0.85rem; color: #777; }
 .breakdown-amount { flex: none; white-space: nowrap; padding-right: 0.5rem; }
-#page-title { margin: 1rem 0 0; }
 /* スケルトンの行。通常モードの集計表の行(高さ・区切り線・量の右端)に合わせる */
 .summary-skeleton-rows { margin: 1rem 0; }
 .summary-skeleton-row { display: flex; align-items: center; justify-content: space-between; height: 44px; }
@@ -75,19 +74,6 @@ a.breakdown-link:active { background: #f0f0f0; }
 `;
 
 export const html = `
-<header>
-  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
-    <a class="button icon-only" href="/quick-summary" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary" aria-current="page" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
-  </nav>
-</header>
-
-<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="/import">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="/stats">統計を表示する</a></li></ul></dialog>
-
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-receipt page-title-icon" aria-hidden="true"></i>集計</h1>
   <p id="summary-range" class="summary-range" hidden><span class="summary-range-label"></span><span class="summary-range-text" aria-hidden="true"><i class="ti ti-fridge" aria-hidden="true"></i><span class="summary-range-from"></span>〜<i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="summary-range-to"></span></span></p>
@@ -996,8 +982,6 @@ export function mount(ctx) {
     (button ?? $("breakdown-dialog-close")).focus();
   }
 
-  setupPageNav($("page-nav"));
-  setupMainMenu($("menu-button"), $("main-menu"), "left", ctx.signal);
   const breakdownDialog = $("breakdown-dialog");
   $("breakdown-dialog-close").addEventListener("click", () => breakdownDialog.close());
   // 上に編集ポップアップや人数・材料・メモのダイアログを開いている間は、外側のタップで内訳を閉じない(上のものだけを閉じる)
@@ -1078,7 +1062,7 @@ export function mount(ctx) {
   ctx.onCleanup(() => {
     if (orderDrag) endOrderDrag(false);
   });
-  // 殻の文書ごと戻るでキャッシュから復元されたとき(旧HTMLの画面から戻ったときなど)、献立・詳細で変えた中身(目印の位置を含む)を反映する。失敗しても読み込めていれば前の表示を残す
+  // 殻の文書ごと戻るでキャッシュから復元されたとき(外のページから戻ったときなど)、献立・詳細で変えた中身(目印の位置を含む)を反映する。失敗しても読み込めていれば前の表示を残す
   ctx.listen(window, "pageshow", (e) => {
     if (e.persisted) {
       setMode(MODES[0]);

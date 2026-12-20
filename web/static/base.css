@@ -1,9 +1,5 @@
 html { scrollbar-gutter: stable; }
 html:has(dialog[open]:not(.menu)) { overflow: hidden; }
-/* 旧HTMLの画面との間のページ間の演出。殻の中の画面どうしは router.js が document.startViewTransition で同じ演出を付ける */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
-}
 body { font-family: sans-serif; margin: 0 auto; padding: 1rem 1rem calc(2rem + 44px); max-width: 40rem; -webkit-user-select: none; user-select: none; }
 header { display: flex; justify-content: space-between; align-items: center; }
 h1 { margin: 0; font-size: 1.4rem; }
@@ -122,5 +118,32 @@ dialog { width: 40rem; padding: 0; border: 1px solid #999; border-radius: 8px; b
 }
 @keyframes skeleton-pulse { 50% { opacity: 0.45; } }
 /* スケルトンの読み上げ用の文言(「読み込み中」)。見えないが読み上げられる */
-.skeleton-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skeleton-label, .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [hidden] { display: none !important; }
+/* 一覧・献立・集計・クイックサマリ・在庫の共通のスタイル */
+.plan-list { list-style: none; margin: 0; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; min-height: 3rem; border: 1px solid #ccc; border-radius: 8px; }
+.plan-panel-link, .plan-panel-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.5rem 0 0; color: inherit; text-decoration: none; border-radius: 0; }
+.plan-panel-link:active { background: #f0f0f0; }
+.plan-panel-link > span.plan-servings, :is(.plan-panel-link, .plan-panel-body) > span.plan-ingredients-mark { align-self: stretch; }
+#mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
+.plan-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; }
+.plan-thumb-placeholder { display: flex; align-items: center; justify-content: center; background: #eee; color: #999; }
+.plan-servings { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; padding: 0 0.5rem; font: inherit; border: none; border-radius: 0; background: transparent; }
+.plan-panel .plan-servings.changed, .plan-panel .plan-ingredients-mark { color: #1e6b2e; background: #e3f4e3; }
+.plan-ingredients-mark { flex: none; display: inline-flex; align-items: center; padding: 0 0.5rem; }
+.plan-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-day { border: 1px solid #ccc; border-radius: 8px; overflow: hidden; }
+.plan-meal { border: none; border-radius: 0; }
+.plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
+.plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
+.plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
+.plan-marker[data-marker="inventory"] { --marker-color: #0f6e68; }
+.plan-marker[data-marker="shopping"] { --marker-color: #b4530f; }
+.plan-panel.plan-marker { background: var(--marker-color); color: #fff; }
+.plan-marker .plan-thumb-placeholder { background: transparent; color: #fff; }
+.plan-marker .plan-panel-body { padding-right: 0.5rem; }
+#page-title { margin: 1rem 0 0; }
+.cooked { display: inline-flex; align-items: center; gap: 0.2rem; }
+@media (hover: hover) {
+  .plan-panel-link:hover { background: #f0f0f0; }
+}

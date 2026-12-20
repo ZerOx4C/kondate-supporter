@@ -4,38 +4,14 @@ export const title = "クイックサマリ";
 
 export const css = `
   /* パネル・日の枠・帯の見た目は 献立の画面(pages/plans.js)の閲覧と同じ(同じクラス名で写している。直すときは両方を直す) */
-  .plan-list { list-style: none; margin: 0; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; min-height: 3rem; border: 1px solid #ccc; border-radius: 8px; }
   .plan-panel { display: flex; align-items: center; background: #fff; border: 1px solid #999; border-radius: 8px; overflow: hidden; }
-  .plan-panel-link, .plan-panel-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.5rem 0 0; color: inherit; text-decoration: none; border-radius: 0; }
-  .plan-panel-link:active { background: #f0f0f0; }
-  @media (hover: hover) {
-    .plan-panel-link:hover { background: #f0f0f0; }
-  }
-  .plan-panel-link > span.plan-servings, :is(.plan-panel-link, .plan-panel-body) > span.plan-ingredients-mark { align-self: stretch; }
   .plan-panel-link:has(> span.plan-servings, > span.plan-ingredients-mark),
   .plan-panel-body:has(> span.plan-ingredients-mark) { padding-right: 0; }
-  .plan-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .plan-thumb { width: 44px; height: 44px; flex: none; object-fit: cover; }
-  .plan-thumb-placeholder { display: flex; align-items: center; justify-content: center; background: #eee; color: #999; }
-  .plan-servings { flex: none; display: inline-flex; align-items: center; gap: 0.2rem; padding: 0 0.5rem; font: inherit; border: none; border-radius: 0; background: transparent; }
-  .plan-panel .plan-servings.changed, .plan-panel .plan-ingredients-mark { color: #1e6b2e; background: #e3f4e3; }
-  .plan-ingredients-mark { flex: none; display: inline-flex; align-items: center; padding: 0 0.5rem; }
   .plan-ingredients-mark + .plan-servings { margin-left: -0.5rem; }
-  .plan-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .plan-day { border: 1px solid #ccc; border-radius: 8px; overflow: hidden; }
-  .plan-meal { border: none; border-radius: 0; }
   .plan-meal[data-meal="breakfast"] { background: #e7f1f8; }
   .plan-meal[data-meal="lunch"] { background: #fff1db; }
   .plan-meal[data-meal="dinner"] { background: #efe6ee; }
-  .plan-meal[data-meal="breakfast"] > .plan-panel { border-color: #5995c0; }
-  .plan-meal[data-meal="lunch"] > .plan-panel { border-color: #d99426; }
-  .plan-meal[data-meal="dinner"] > .plan-panel { border-color: #af6aa7; }
-  .plan-marker[data-marker="inventory"] { --marker-color: #0f6e68; }
-  .plan-marker[data-marker="shopping"] { --marker-color: #b4530f; }
-  .plan-panel.plan-marker { background: var(--marker-color); color: #fff; }
   .plan-list > .plan-panel.plan-marker { border-color: var(--marker-color); }
-  .plan-marker .plan-thumb-placeholder { background: transparent; color: #fff; }
-  .plan-marker .plan-panel-body { padding-right: 0.5rem; }
 
   /* この画面だけの指定。見出しは押せず、献立の見出しのボタンと同じ高さ・文字の位置にそろえる */
   .quick-heading { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; margin: 1.5rem 0 0.5rem; padding: 0 0.5rem; font-size: 1.1rem; }
@@ -56,7 +32,6 @@ export const css = `
   #prep-dialog-title { margin: 0 0 0.5rem; font-size: 1.1rem; }
   #prep-add { margin-bottom: 1rem; }
   .prep-text { flex: 1; min-width: 0; }
-  #page-title { margin: 1rem 0 0; }
   /* スケルトンの帯の大きさ。読み込み後の毎日(パネル1枚)・今日と明日(パネル2枚分)・前日準備(2行)のおおよその高さ */
   .quick-skeleton-title { width: 6em; height: 1.1rem; }
   .quick-skeleton-daily { height: calc(44px + 1rem); }
@@ -65,19 +40,6 @@ export const css = `
 `;
 
 export const html = `
-<header>
-  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
-    <a class="button icon-only" href="/quick-summary" aria-current="page" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
-  </nav>
-</header>
-
-<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="/import">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="/stats">統計を表示する</a></li></ul></dialog>
-
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-bolt page-title-icon" aria-hidden="true"></i>クイックサマリ</h1>
   <p class="error" id="quick-error"></p>
@@ -752,8 +714,6 @@ export function mount(ctx) {
     $("tomorrow-area").hidden = false;
   }
 
-  setupPageNav($("page-nav"));
-  setupMainMenu($("menu-button"), $("main-menu"), "left", ctx.signal);
   setupPrepDialog();
   $("prep-list").addEventListener("click", (e) => {
     const button = e.target.closest(".prep-check");

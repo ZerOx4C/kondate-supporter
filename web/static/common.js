@@ -80,7 +80,7 @@ async function toJpeg(file) {
 }
 
 // ページの先頭から下へスクロールしているときだけボタンを出し、押すと先頭へ戻す。
-// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
+// signal(画面の ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
 function setupScrollTop(button, signal) {
   const update = () => { button.hidden = window.scrollY <= 0; };
   update();
@@ -132,8 +132,8 @@ function placeMenu(menu, anchor, align = "right") {
   menu.style.left = Math.max(margin, left + window.scrollX) + "px";
 }
 
-// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリ・在庫と詳細の抽出で共用。alignはplaceMenuと同じ。
-// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
+// ボタンと、その下に開くメニュー。殻の上部の行のメニュー(router.js)と詳細の抽出で共用。alignはplaceMenuと同じ。
+// signal(画面の ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
 function setupMainMenu(button, menu, align = "right", signal) {
   button.addEventListener("click", () => {
     menu.showModal();
@@ -221,7 +221,7 @@ function savePeriod(start, days) {
 // 利用者の操作で期間が変わったとき、保存と枠の表示の更新の後にonChangeを呼ぶ。
 // 期間に端末の今日が無いときは今日に近付く方の矢印を、あるときは中央の部分を強調する(期間を変えたとき・画面に戻ったときに判定し直す)。
 // period() は今の期間、reload() は覚えた期間の読み直し(変わったらtrue。onChangeは呼ばない)。
-// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに document・window に付けたリスナーを外す
+// signal(画面の ctx.signal)を渡すと、それが中断されたときに document・window に付けたリスナーを外す
 function setupPeriodPicker(group, onChange, signal) {
   const prev = group.querySelector(".period-prev");
   const next = group.querySelector(".period-next");

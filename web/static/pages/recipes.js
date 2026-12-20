@@ -38,7 +38,6 @@ export const css = `
 .tile-add-label { font-size: 0.9rem; }
 @media (hover: hover) { .tile-add:hover .tile-visual { background: #f0f0f0; } }
 .tile-add:active .tile-visual { background: #f0f0f0; }
-.cooked { display: inline-flex; align-items: center; gap: 0.2rem; }
 .search-box { margin-top: 1rem; border: 1px solid #999; border-radius: 8px; }
 #search-scope-button { width: 100%; min-height: 0; padding: 0 0.5rem; justify-content: flex-start; gap: 0.3rem; border: none; border-radius: 7px 7px 0 0; background: transparent; font-size: 0.85rem; }
 #search-scope-button .ti { font-size: 1rem; }
@@ -58,7 +57,6 @@ export const css = `
 #filter-options button { max-width: 100%; overflow-wrap: anywhere; }
 #filter-options button[aria-pressed="true"] { background: #e7f0fa; border-color: #1a5fb4; color: #1a5fb4; }
 #filter-options-empty { margin: 1rem 0 0; color: #555; }
-  #page-title { margin: 1rem 0 0; }
 /* スケルトンの帯の大きさ。読み込み後の検索欄・絞り込みの行・タイルのおおよその大きさ */
 .recipes-skeleton-search { margin-top: 1rem; height: 62px; }
 .recipes-skeleton-filters { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
@@ -68,16 +66,6 @@ export const css = `
 `;
 
 export const html = `
-<header>
-  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
-    <a class="button icon-only" href="/quick-summary" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes" aria-current="page" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
-  </nav>
-</header>
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-book-2 page-title-icon" aria-hidden="true"></i>レシピ</h1>
   <div id="recipes-skeleton" role="status">
@@ -126,7 +114,6 @@ export const html = `
 </dialog>
 
 <dialog id="sort-menu" class="menu" aria-label="並び順"><ul id="sort-options"></ul></dialog>
-<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="/import">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="/stats">統計を表示する</a></li></ul></dialog>
 `;
 
 // 最後に読み込めた一覧のデータ([レシピ, タグ, 材料名])。戻る・進むで一覧へ戻ったとき、読み直しを待たずに前の表示を作り直して、スクロール位置を戻すために使う
@@ -528,8 +515,6 @@ export function mount(ctx) {
   });
   onOutsideTap(sortMenu, () => sortMenu.close());
 
-  setupPageNav($("page-nav"));
-  setupMainMenu($("menu-button"), $("main-menu"), "left", ctx.signal);
 
   ctx.listen(window, "resize", () => {
     if (sortMenu.open) placeMenu(sortMenu, $("sort-button"), "left");

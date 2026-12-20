@@ -3,7 +3,6 @@
 export const title = "レシピ";
 
 export const css = `
-.cooked { display: inline-flex; align-items: center; gap: 0.2rem; }
 #cooked-button[aria-pressed="true"] { background: #ffe8c2; border-color: #e0a040; }
 .title-row { display: flex; align-items: baseline; gap: 0.5rem; margin: 1rem 0 0.5rem; }
 #view-name { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }

@@ -3,7 +3,6 @@
 export const title = "在庫";
 
 export const css = `
-  #page-title { margin: 1rem 0 0; }
   #inventory-table { -webkit-user-select: text; user-select: text; }
   /* メモの列。量の列(2列目)は base.css の右寄せのまま */
   #inventory-table td:nth-child(3) { padding-left: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
@@ -15,7 +14,6 @@ export const css = `
   .inventory-skeleton-amount { width: 3em; height: 1rem; }
   .inventory-skeleton-memo { width: 5em; height: 1rem; }
   .inventory-options { margin-top: 0.5rem; }
-  #mode-toggle { padding: 0 0.6rem; gap: 0.1rem; }
   #inventory-edit { margin-top: 1rem; }
   /* 名前とメモで、量を除いた残りの幅を半分ずつ分ける */
   .ingredient-row .ingredient-name, .ingredient-row .inventory-memo { flex: 1 1 0; min-width: 0; }
@@ -23,19 +21,6 @@ export const css = `
 `;
 
 export const html = `
-<header>
-  <button type="button" id="menu-button" class="icon-only" aria-label="メニュー" title="メニュー"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
-  <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
-    <a class="button icon-only" href="/quick-summary" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/plans" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/inventory" aria-current="page" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/summary" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
-  </nav>
-</header>
-
-<dialog id="main-menu" class="menu" aria-label="メニュー"><ul><li><a class="button" id="import-link" href="/import">レシピを取り込む</a></li><li><a class="button" id="stats-link" href="/stats">統計を表示する</a></li></ul></dialog>
-
 <main>
   <h1 id="page-title" class="page-title"><i class="ti ti-fridge page-title-icon" aria-hidden="true"></i>在庫</h1>
   <div class="inventory-options"><button type="button" id="mode-toggle" aria-label="表示モード: 閲覧" title="表示モード: 閲覧" disabled><i id="mode-icon" class="ti ti-eye" aria-hidden="true"></i><i class="ti ti-repeat" aria-hidden="true"></i></button></div>
@@ -493,8 +478,6 @@ export function mount(ctx) {
     return mode.key === "edit" && (saveTimer !== 0 || saving !== null || currentKey() !== savedKey);
   }
 
-  setupPageNav($("page-nav"));
-  setupMainMenu($("menu-button"), $("main-menu"), "left", ctx.signal);
   setupModeToggle();
   $("add-inventory-button").addEventListener("click", addInventoryRow);
   ctx.listen(window, "resize", () => {
