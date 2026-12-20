@@ -4,6 +4,9 @@
 
 // パスと画面のモジュール。Go側の spaPaths(internal/handler/router.go)と同じものを並べる
 const routes = {
+  "/": () => import("/pages/quick-summary.js"),
+  "/quick-summary": () => import("/pages/quick-summary.js"),
+  "/inventory": () => import("/pages/inventory.js"),
   "/stats": () => import("/pages/stats.js"),
   "/import": () => import("/pages/import.js"),
 };

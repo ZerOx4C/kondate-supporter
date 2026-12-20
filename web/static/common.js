@@ -132,8 +132,9 @@ function placeMenu(menu, anchor, align = "right") {
   menu.style.left = Math.max(margin, left + window.scrollX) + "px";
 }
 
-// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリ・在庫と詳細の抽出で共用。alignはplaceMenuと同じ
-function setupMainMenu(button, menu, align = "right") {
+// 上部の行のメニューボタンと、その下に開くメニュー。一覧・献立・集計・クイックサマリ・在庫と詳細の抽出で共用。alignはplaceMenuと同じ。
+// signal(SPAの画面では ctx.signal)を渡すと、それが中断されたときに window に付けたリスナーを外す
+function setupMainMenu(button, menu, align = "right", signal) {
   button.addEventListener("click", () => {
     menu.showModal();
     placeMenu(menu, button, align);
@@ -146,7 +147,7 @@ function setupMainMenu(button, menu, align = "right") {
   });
   window.addEventListener("resize", () => {
     if (menu.open) placeMenu(menu, button, align);
-  });
+  }, { signal });
 }
 
 // 画面切り替えのリンク。今いる画面のリンクは押しても移らない(一覧の絞り込みを消さない)

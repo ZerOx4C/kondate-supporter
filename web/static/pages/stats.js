@@ -9,7 +9,7 @@ export const css = `
 
 export const html = `
 <header>
-  <a id="back-link" class="button icon-only" href="/quick-summary.html" aria-label="戻る" title="戻る"><i class="ti ti-arrow-back" aria-hidden="true"></i></a>
+  <a id="back-link" class="button icon-only" href="/quick-summary" aria-label="戻る" title="戻る"><i class="ti ti-arrow-back" aria-hidden="true"></i></a>
 </header>
 <main>
   <h1 id="page-title">統計</h1>
@@ -19,7 +19,7 @@ export const html = `
 `;
 
 // 一覧・献立・集計・クイックサマリ・在庫から来たときだけブラウザの戻るで戻る(絞り込み条件や期間、スクロール位置を残すため)
-const MAIN_PAGES = ["/recipes.html", "/plans.html", "/summary.html", "/quick-summary.html", "/inventory.html"];
+const MAIN_PAGES = ["/recipes.html", "/plans.html", "/summary.html", "/quick-summary", "/inventory"];
 
 export function mount(ctx) {
   const cameFromMainPage = MAIN_PAGES.includes(ctx.from);

@@ -4,7 +4,7 @@
 // レシピ(メモならnull)を受けて開き、保存・削除の結果をコールバックで画面へ返す。画面の要素IDと画面の状態は参照しない
 
 // レシピの材料それぞれの、同じ名前の中で並び順の何番目か(0始まり。数の無い行も数える)。
-// 材料のダイアログと献立の材料の印で使う。数え方は summary.js・recipe.js・quick-summary.js とそろえる(変えるときは4か所を直す)
+// 材料のダイアログと献立の材料の印で使う。数え方は summary.js・recipe.js・pages/quick-summary.js とそろえる(変えるときは4か所を直す)
 function occurrencesOf(ingredients) {
   const seen = new Map();
   return ingredients.map((i) => {

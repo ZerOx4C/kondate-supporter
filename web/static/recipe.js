@@ -27,7 +27,7 @@ const cameFrom = (() => {
     if (ref.pathname === "/recipes.html") return "list";
     if (ref.pathname === "/plans.html") return "plans";
     if (ref.pathname === "/summary.html") return "summary";
-    if (ref.pathname === "/quick-summary.html") return "quick";
+    if (ref.pathname === "/quick-summary" || ref.pathname === "/") return "quick";
   } catch {}
   return null;
 })();
@@ -36,7 +36,7 @@ const cameFrom = (() => {
 const backTo = planId !== null
   ? (cameFrom === "summary" || cameFrom === "quick" ? cameFrom : "plans")
   : (cameFrom === "plans" ? "plans" : "list");
-const backHref = { list: "recipes.html", plans: "plans.html", summary: "summary.html", quick: "quick-summary.html" }[backTo];
+const backHref = { list: "recipes.html", plans: "plans.html", summary: "summary.html", quick: "/quick-summary" }[backTo];
 // 新しいタブで開いた詳細か(一覧・献立・集計・クイックサマリから来て、タブの履歴が1件のとき)。
 // タブの最初の履歴に印を残し、タグの札で一覧へ移ってから戻ったときや再読み込みでも同じに扱う
 const openedInTab = cameFrom !== null && (history.length === 1 || history.state?.openedInTab === true);
