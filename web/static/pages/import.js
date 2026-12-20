@@ -14,7 +14,7 @@ export const css = `
 
 export const html = `
 <header>
-  <a id="back-link" class="button icon-only" href="/recipes.html" aria-label="一覧へ戻る" title="一覧へ戻る"><i class="ti ti-arrow-back" aria-hidden="true"></i></a>
+  <a id="back-link" class="button icon-only" href="/recipes" aria-label="一覧へ戻る" title="一覧へ戻る"><i class="ti ti-arrow-back" aria-hidden="true"></i></a>
   <div class="actions">
     <button type="submit" id="import-button" class="primary" form="import-form"><i class="ti ti-file-import" aria-hidden="true"></i>取り込む</button>
   </div>
@@ -58,7 +58,7 @@ export const html = `
 
 export function mount(ctx) {
   // 一覧から来たときだけブラウザの戻るで一覧へ戻る(一覧の絞り込み条件などをURLごと残すため)
-  const cameFromList = ctx.from === "/recipes.html";
+  const cameFromList = ctx.from === "/recipes";
 
   function backToList(e) {
     if (!cameFromList) return;
@@ -69,7 +69,7 @@ export function mount(ctx) {
   function showResult(count) {
     const link = document.createElement("a");
     link.className = "button";
-    link.href = "/recipes.html";
+    link.href = "/recipes";
     const icon = document.createElement("i");
     icon.className = "ti ti-arrow-back";
     icon.setAttribute("aria-hidden", "true");

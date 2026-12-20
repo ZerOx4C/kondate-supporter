@@ -70,7 +70,7 @@ export const html = `
   <nav id="page-nav" class="button-group page-nav" aria-label="画面の切り替え">
     <a class="button icon-only" href="/quick-summary" aria-current="page" aria-label="クイックサマリ" title="クイックサマリ"><i class="ti ti-bolt" aria-hidden="true"></i></a>
     <a class="button icon-only" href="/plans.html" aria-label="献立" title="献立"><i class="ti ti-calendar-week" aria-hidden="true"></i></a>
-    <a class="button icon-only" href="/recipes.html" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
+    <a class="button icon-only" href="/recipes" aria-label="レシピ" title="レシピ"><i class="ti ti-book-2" aria-hidden="true"></i></a>
     <a class="button icon-only" href="/inventory" aria-label="在庫" title="在庫"><i class="ti ti-fridge" aria-hidden="true"></i></a>
     <a class="button icon-only" href="/summary.html" aria-label="集計" title="集計"><i class="ti ti-receipt" aria-hidden="true"></i></a>
   </nav>
@@ -227,7 +227,7 @@ export function mount(ctx) {
   function createRecipePanel(recipe, plan) {
     const link = document.createElement("a");
     link.className = "plan-panel-link";
-    link.href = "recipe.html?plan_id=" + plan.id;
+    link.href = "/recipe?plan_id=" + plan.id;
     link.target = "_blank";
     link.title = recipe.name;
     if (recipe.image_url) {

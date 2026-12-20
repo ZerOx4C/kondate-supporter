@@ -9,6 +9,8 @@ const routes = {
   "/inventory": () => import("/pages/inventory.js"),
   "/stats": () => import("/pages/stats.js"),
   "/import": () => import("/pages/import.js"),
+  "/recipes": () => import("/pages/recipes.js"),
+  "/recipe": () => import("/pages/recipe.js"),
 };
 
 const SITE_NAME = "kondate-supporter";
@@ -18,8 +20,11 @@ const app = document.getElementById("app");
 const pageStyle = document.createElement("style");
 document.head.append(pageStyle);
 
-// 今の画面。{ path, key(履歴の項目), cleanup }
+// 今の画面。{ path, key(履歴の項目), idx(履歴の中の位置), cleanup, guard(離れる前に確認するか) }
 let current = null;
+// 離れるのを取りやめて元の項目へ戻すときの popstate を1回だけ無視する印
+let ignoreNextPop = false;
+const LEAVE_MESSAGE = "このページから移動しますか？ 行った変更が保存されない可能性があります。";
 // 遅れて読み込みが終わった古い移動を捨てるための番号
 let navSeq = 0;
 
@@ -38,6 +43,9 @@ function newKey() {
 function currentKey() {
   return history.state && history.state.key;
 }
+function currentIdx() {
+  return (history.state && history.state.idx) || 0;
+}
 function rememberScroll() {
   const key = currentKey();
   if (key) scrollPositions[key] = window.scrollY;
@@ -52,14 +60,26 @@ window.addEventListener("pagehide", () => {
 });
 
 // 画面を離れるときの片付け。ctx で付けたリスナー・タイマー・onCleanup の処理を外し、開いたダイアログを閉じる
-function createContext(root, from) {
+function createContext(root, from, restoring, scrollY) {
   const controller = new AbortController();
   const cleanups = [];
   const timers = new Set();
+  let guard = null;
   const ctx = {
     root,
-    // 前の画面のパス。殻を開いたときは同じオリジンの document.referrer のパス、無ければnull
+    // この履歴の項目へ最初に来たときの前の画面のパス(殻を開いたときは同じオリジンの document.referrer のパス、無ければnull)。開き直しても変わらない
     from,
+    // 戻る・進む・再読み込みで、前に開いた履歴の項目をもう一度出したか
+    restoring,
+    // この項目で覚えていたスクロール位置へ移す。読み込みの後に中身を出す画面が、中身を出した後に呼ぶ
+    restoreScroll() {
+      if (!controller.signal.aborted && scrollY) window.scrollTo(0, scrollY);
+    },
+    // 離れる前に確認するか(true で確認)を返す関数を登録する。殻の中での移動・戻る・進むで window.confirm を出す
+    // (再読み込み・タブを閉じる・殻の外への移動は、画面が beforeunload で確認する)
+    guardLeave(fn) {
+      guard = fn;
+    },
     signal: controller.signal,
     // window・document・root の外の要素へのリスナーはこれで付ける(画面を離れると外れる)
     listen(target, type, handler, options) {
@@ -105,7 +125,15 @@ function createContext(root, from) {
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     root.remove();
   };
-  return { ctx, cleanup };
+  const shouldConfirm = () => {
+    try {
+      return !!(guard && guard());
+    } catch (err) {
+      console.error(err);
+      return false;
+    }
+  };
+  return { ctx, cleanup, shouldConfirm };
 }
 
 function referrerPath() {
@@ -117,12 +145,20 @@ function referrerPath() {
   }
 }
 
+// 履歴の項目へ来たときの前の画面のパス。項目に覚えたもの(戻る・進む・再読み込みでも、その項目へ最初に来たときの画面)を使う
+function entryFrom() {
+  const state = history.state;
+  return state && "from" in state ? state.from : referrerPath();
+}
+
 // 画面の差し替え。同じ文書の中ではクロスフェード(base.css の @view-transition と同じ既定の演出)を付ける。
 // 動きを減らす設定・非対応のブラウザ・殻を開いたときは演出なしで差し替える
-async function render(scrollY, animate) {
+async function render(scrollY, animate, restoring) {
   const seq = ++navSeq;
   const path = location.pathname;
   const key = currentKey();
+  const idx = currentIdx();
+  const from = entryFrom();
   const load = routes[path];
   if (!load) {
     // 殻の外の画面(旧HTMLなど)。ページごと開き直す
@@ -140,7 +176,6 @@ async function render(scrollY, animate) {
   if (seq !== navSeq) return;
 
   const swap = () => {
-    const from = current ? current.path : referrerPath();
     if (current) current.cleanup();
     const root = document.createElement("div");
     root.className = "page";
@@ -148,8 +183,8 @@ async function render(scrollY, animate) {
     pageStyle.textContent = page.css || "";
     document.title = page.title ? page.title + " - " + SITE_NAME : SITE_NAME;
     app.append(root);
-    const { ctx, cleanup } = createContext(root, from);
-    current = { path, key, cleanup };
+    const { ctx, cleanup, shouldConfirm } = createContext(root, from, restoring, scrollY);
+    current = { path, key, idx, cleanup, guard: shouldConfirm };
     try {
       const unmount = page.mount(ctx);
       if (typeof unmount === "function") ctx.onCleanup(unmount);
@@ -175,11 +210,12 @@ export function navigate(url, { replace = false } = {}) {
     else location.assign(target.href);
     return;
   }
+  if (current && current.guard() && !window.confirm(LEAVE_MESSAGE)) return;
   rememberScroll();
-  const state = { key: newKey() };
-  if (replace) history.replaceState(state, "", target.href);
-  else history.pushState(state, "", target.href);
-  render(0, true);
+  const from = current ? current.path : location.pathname;
+  if (replace) history.replaceState({ key: newKey(), idx: currentIdx(), from: entryFrom() }, "", target.href);
+  else history.pushState({ key: newKey(), idx: currentIdx() + 1, from }, "", target.href);
+  render(0, true, false);
 }
 
 // 殻の中の画面へのリンクを横取りする。新しいタブ・修飾キー・ダウンロード・画面のJSが止めたクリックは横取りしない
@@ -195,11 +231,26 @@ document.addEventListener("click", (e) => {
 });
 
 window.addEventListener("popstate", () => {
+  if (ignoreNextPop) {
+    ignoreNextPop = false;
+    return;
+  }
+  // 離れるのを取りやめたら、元の項目へ戻す(戻した分の popstate は無視する)
+  if (current && current.guard() && !window.confirm(LEAVE_MESSAGE)) {
+    const delta = current.idx - currentIdx();
+    if (delta !== 0) {
+      ignoreNextPop = true;
+      history.go(delta);
+    }
+    return;
+  }
   // popstate の時点で history.state は移った先の項目なので、離れる項目の key は表示中の画面に覚えておいたものを使う
   if (current && current.key) scrollPositions[current.key] = window.scrollY;
   const key = currentKey();
-  render(key && scrollPositions[key] || 0, true);
+  render(key && scrollPositions[key] || 0, true, true);
 });
 
-if (!currentKey()) history.replaceState({ ...history.state, key: newKey() }, "", location.href);
-render(scrollPositions[currentKey()] || 0, false);
+// 殻を開いたとき。項目に key があれば、前に開いた項目を再読み込み・戻るで開き直したもの
+const reopened = !!currentKey();
+if (!reopened) history.replaceState({ ...history.state, key: newKey(), idx: 0, from: referrerPath() }, "", location.href);
+render(scrollPositions[currentKey()] || 0, false, reopened);

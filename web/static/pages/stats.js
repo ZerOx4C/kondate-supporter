@@ -19,7 +19,7 @@ export const html = `
 `;
 
 // 一覧・献立・集計・クイックサマリ・在庫から来たときだけブラウザの戻るで戻る(絞り込み条件や期間、スクロール位置を残すため)
-const MAIN_PAGES = ["/recipes.html", "/plans.html", "/summary.html", "/quick-summary", "/inventory"];
+const MAIN_PAGES = ["/recipes", "/plans.html", "/summary.html", "/quick-summary", "/inventory"];
 
 export function mount(ctx) {
   const cameFromMainPage = MAIN_PAGES.includes(ctx.from);

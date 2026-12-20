@@ -741,7 +741,7 @@ function createBreakdownItem(entry, amountText, warn) {
   if (recipe) {
     link = document.createElement("a");
     link.className = "breakdown-link";
-    link.href = "recipe.html?plan_id=" + plan.id;
+    link.href = "/recipe?plan_id=" + plan.id;
     link.target = "_blank";
     link.title = recipe.name;
   } else {
