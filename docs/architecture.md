@@ -22,7 +22,7 @@ internal/repository/     # DBアクセス層(SQL実行のみ)
 internal/service/        # ビジネスロジック層
 internal/handler/        # HTTPハンドラ層
 web/embed.go             # web/static をembedで焼き込み、fs.FSとして提供
-web/static/              # フロントエンド(SPAの殻 index.html とルーター router.js。殻の中の画面は pages/ の ES module(一覧 pages/recipes.js、詳細 pages/recipe.js、取り込み pages/import.js、統計 pages/stats.js、クイックサマリ pages/quick-summary.js、在庫 pages/inventory.js、献立 pages/plans.js、集計 pages/summary.js)。画面によらないJS部品 common.js。献立の行の編集ポップアップと人数・材料・メモのダイアログの部品 plan-edit.js(ES module。献立と集計の画面が import する)。全画面共通の既定スタイル base.css。開発モードの背景の模様 dev-mode.svg。embedでバイナリに焼き込み)
+web/static/              # フロントエンド(SPAの殻 index.html とルーター router.js。殻の中の画面は pages/ の ES module(一覧 pages/recipes.js、詳細 pages/recipe.js、取り込み pages/import.js、統計 pages/stats.js、クイックサマリ pages/quick-summary.js、在庫 pages/inventory.js、献立 pages/plans.js、集計 pages/summary.js)。画面によらないJS部品 common.js。献立の行の編集ポップアップと人数・材料・メモのダイアログの部品 plan-edit.js(ES module。献立と集計の画面が import する)。集計の計算(範囲の読み込み・材料名ごとの合計・在庫との差分・余っている材料の名前)の部品 summary-calc.js(ES module。集計の画面が import し、レシピ画面の「余剰在庫」の絞り込みでも使う)。全画面共通の既定スタイル base.css。開発モードの背景の模様 dev-mode.svg。embedでバイナリに焼き込み)
 web/static/vendor/       # 同梱した外部ライブラリ(配布ファイルのまま。tabler-icons/ にoutlineのCSS・woff2・LICENSE。版数はREADME)
 Dockerfile               # マルチステージのイメージ定義(golang:1.26でビルド→scratchにバイナリだけを入れる。KONDATE_DB_PATH=/data/kondate.db)
 .dockerignore            # イメージのビルドに送らないもの(.git・data・docs・*.mdなど)
@@ -231,7 +231,7 @@ data/                    # SQLiteファイルの実行時生成先(Git管理外)
 
 ## 4. 画面
 
-殻のHTML(`index.html`)の中でルーターが画面を差し替える。全画面が殻の中の画面。画面によらない部品は `common.js` に、献立と集計で共用する献立の行の編集の部品は `plan-edit.js`(ES module)に置く。
+殻のHTML(`index.html`)の中でルーターが画面を差し替える。全画面が殻の中の画面。画面によらない部品は `common.js` に、献立と集計で共用する献立の行の編集の部品は `plan-edit.js`(ES module)に置く。集計の計算(画面の描画に関わらない部分)は `summary-calc.js`(ES module)に置き、`pages/summary.js` が import する。在庫との差分は在庫の Map を引数で受け、余っている材料の名前の集合は `surplusNamesOf`・`loadSurplusNames` で求める。
 
 ### SPAの殻とルーター
 
