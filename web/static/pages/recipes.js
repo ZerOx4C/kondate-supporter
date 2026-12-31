@@ -1,5 +1,7 @@
 // レシピの一覧の画面(/recipes)
 
+import { loadRange, collectIngredients, surplusNamesOf } from "/summary-calc.js";
+
 export const title = "レシピ";
 
 export const css = `
@@ -119,6 +121,24 @@ export const html = `
 // 最後に読み込めた一覧のデータ([レシピ, タグ, 材料名])。戻る・進むで一覧へ戻ったとき、読み直しを待たずに前の表示を作り直して、スクロール位置を戻すために使う
 let lastLoaded = null;
 
+// 材料の絞り込みの「余剰在庫」(集計で余っている材料のどれかを含むレシピ)。材料名の選択とは別に持ち、URLは surplus=1
+const SURPLUS_LABEL = "余剰在庫";
+const SURPLUS_ICON = "ti-packages";
+const SURPLUS_PARAM = "surplus";
+const SURPLUS_VALUE = "\u0000surplus"; // ダイアログのボタンの識別用。材料名とはぶつからない
+
+// 集計と同じ求め方で、余っている材料の名前の集合を返す。範囲が決まらないときは空
+async function loadSurplus(recipes) {
+  const [range, settings, inventory] = await Promise.all([
+    loadRange(),
+    api("GET", "/api/ingredient-settings"),
+    api("GET", "/api/inventory"),
+  ]);
+  if (range.message) return new Set();
+  const groups = collectIngredients(range.plans, new Map(recipes.map((r) => [r.id, r])), range.days, buildConversions(recipes), new Map(settings.map((x) => [x.name, x])));
+  return surplusNamesOf(groups, new Map(inventory.map((i) => [i.name, i])));
+}
+
 export function mount(ctx) {
   let recipes = [];
   // 絞り込みの種類ごとの文言・URLのキー・アイコンと、レシピから値を取り出す関数。キーの並びが札の並び
@@ -128,6 +148,8 @@ export function mount(ctx) {
   };
   const allValues = { tag: [], ingredient: [] }; // tagはid昇順、ingredientは使っているレシピが多い順
   const selectedValues = { tag: [], ingredient: [] }; // 常にallValuesと同じ並び
+  let surplusOn = false; // 「余剰在庫」を選んでいるか
+  let surplusNames = new Set(); // 余っている材料の名前
   let dialogKind = "tag"; // 絞り込みダイアログで今扱っている種類
   let searchKeyword = ""; // 検索のキーワード(前後の空白は除く)
   let searchScope = "name"; // 探す対象(SEARCH_SCOPES のキー)
@@ -195,6 +217,7 @@ export function mount(ctx) {
     if (searchKeyword !== "") params.set("q", searchKeyword);
     if (searchScope !== "name") params.set("scope", searchScope);
     if (sortOrder !== "new") params.set("sort", sortOrder);
+    if (surplusOn) params.set(SURPLUS_PARAM, "1");
     for (const [kind, f] of Object.entries(FILTERS)) {
       for (const v of selectedValues[kind]) params.append(f.param, v);
     }
@@ -211,11 +234,11 @@ export function mount(ctx) {
     return recipes.filter((r) => Object.entries(FILTERS).every(([kind, f]) => {
       const have = f.values(r);
       return selectedValues[kind].every((v) => have.includes(v));
-    }) && matchesSearch(r)).sort(SORT_ORDERS[sortOrder].compare);
+    }) && (!surplusOn || r.ingredients.some((i) => surplusNames.has(i.name))) && matchesSearch(r)).sort(SORT_ORDERS[sortOrder].compare);
   }
 
   function hasSelection() {
-    return Object.values(selectedValues).some((a) => a.length > 0);
+    return surplusOn || Object.values(selectedValues).some((a) => a.length > 0);
   }
 
   function setSelected(kind, name, on) {
@@ -226,6 +249,11 @@ export function mount(ctx) {
     applyFilter();
   }
 
+  function setSurplus(on) {
+    surplusOn = on;
+    applyFilter();
+  }
+
   function applyFilter() {
     writeUrl();
     renderSelectedFilters();
@@ -233,26 +261,30 @@ export function mount(ctx) {
     if ($("filter-dialog").open) renderFilterOptions();
   }
 
+  function createSelectedItem(iconClass, name, label, onRemove) {
+    const li = document.createElement("li");
+    li.className = "tag";
+    const icon = document.createElement("i");
+    icon.className = "ti " + iconClass;
+    icon.setAttribute("aria-hidden", "true");
+    li.append(icon, name);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-only";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
+    button.addEventListener("click", onRemove);
+    li.appendChild(button);
+    return li;
+  }
+
   function renderSelectedFilters() {
     const items = [];
+    if (surplusOn) items.push(createSelectedItem(SURPLUS_ICON, SURPLUS_LABEL, "「" + SURPLUS_LABEL + "」を外す", () => setSurplus(false)));
     for (const [kind, f] of Object.entries(FILTERS)) {
       for (const name of selectedValues[kind]) {
-        const li = document.createElement("li");
-        li.className = "tag";
-        const icon = document.createElement("i");
-        icon.className = "ti " + f.icon;
-        icon.setAttribute("aria-hidden", "true");
-        li.append(icon, name);
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "icon-only";
-        const label = f.noun + "「" + name + "」を外す";
-        button.setAttribute("aria-label", label);
-        button.title = label;
-        button.innerHTML = '<i class="ti ti-x" aria-hidden="true"></i>';
-        button.addEventListener("click", () => setSelected(kind, name, false));
-        li.appendChild(button);
-        items.push(li);
+        items.push(createSelectedItem(f.icon, name, f.noun + "「" + name + "」を外す", () => setSelected(kind, name, false)));
       }
     }
     $("selected-filters").replaceChildren(...items);
@@ -433,6 +465,24 @@ export function mount(ctx) {
     fitAllTileTags();
   }
 
+  function createOption(value, label, pressed, onClick) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.value = value;
+    button.setAttribute("aria-pressed", String(pressed));
+    if (pressed) {
+      const icon = document.createElement("i");
+      icon.className = "ti ti-check";
+      icon.setAttribute("aria-hidden", "true");
+      button.appendChild(icon);
+    }
+    button.append(label);
+    button.addEventListener("click", onClick);
+    li.appendChild(button);
+    return li;
+  }
+
   function renderFilterOptions() {
     const kind = dialogKind;
     const f = FILTERS[kind];
@@ -441,23 +491,10 @@ export function mount(ctx) {
     const coValues = new Set(filteredRecipes().flatMap(f.values));
     const shown = allValues[kind].filter((v) => selected.includes(v) || (coValues.has(v) && matchesKeyword(v, keyword)));
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.value : undefined;
-    $("filter-options").replaceChildren(...shown.map((name) => {
-      const li = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.value = name;
+    const surplusItem = kind === "ingredient" ? [createOption(SURPLUS_VALUE, SURPLUS_LABEL, surplusOn, () => setSurplus(!surplusOn))] : [];
+    $("filter-options").replaceChildren(...surplusItem, ...shown.map((name) => {
       const pressed = selected.includes(name);
-      button.setAttribute("aria-pressed", String(pressed));
-      if (pressed) {
-        const icon = document.createElement("i");
-        icon.className = "ti ti-check";
-        icon.setAttribute("aria-hidden", "true");
-        button.appendChild(icon);
-      }
-      button.append(name);
-      button.addEventListener("click", () => setSelected(kind, name, !pressed));
-      li.appendChild(button);
-      return li;
+      return createOption(name, name, pressed, () => setSelected(kind, name, !pressed));
     }));
     const empty = $("filter-options-empty");
     if (shown.every((v) => selected.includes(v))) {
@@ -589,7 +626,8 @@ export function mount(ctx) {
     loading = true;
     let loaded;
     try {
-      loaded = await Promise.all([api("GET", "/api/recipes"), api("GET", "/api/tags"), api("GET", "/api/ingredient-names")]);
+      const recipesRequest = api("GET", "/api/recipes");
+      loaded = await Promise.all([recipesRequest, api("GET", "/api/tags"), api("GET", "/api/ingredient-names"), recipesRequest.then(loadSurplus)]);
     } catch (e) {
       if (seq !== loadSeq || ctx.signal.aborted) return;
       loading = false;
@@ -600,6 +638,8 @@ export function mount(ctx) {
       }
       listLoaded = false;
       recipes = [];
+      surplusOn = false;
+      surplusNames = new Set();
       for (const kind of Object.keys(FILTERS)) {
         allValues[kind] = [];
         selectedValues[kind] = [];
@@ -626,7 +666,7 @@ export function mount(ctx) {
     const error = $("list-error");
     $("recipes-skeleton").hidden = true;
     error.textContent = "";
-    [recipes, allValues.tag, allValues.ingredient] = loaded;
+    [recipes, allValues.tag, allValues.ingredient, surplusNames] = loaded;
     if (keep) {
       // 今の入力欄・探す対象・並び順のまま、消えたタグ・材料だけ選択から外す
       for (const kind of Object.keys(FILTERS)) selectedValues[kind] = selectedValues[kind].filter((v) => allValues[kind].includes(v));
@@ -642,6 +682,7 @@ export function mount(ctx) {
     searchScope = readScopeFromUrl();
     renderSearchScope();
     for (const kind of Object.keys(FILTERS)) selectedValues[kind] = readSelectedFromUrl(kind);
+    surplusOn = new URLSearchParams(location.search).get(SURPLUS_PARAM) === "1";
     sortOrder = readSortFromUrl();
     renderSortButton();
     applyFilter();
